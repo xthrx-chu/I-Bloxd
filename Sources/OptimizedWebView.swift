@@ -47,12 +47,21 @@ final class BloxdPackBridge {
             .flatMap { String(data: $0, encoding: .utf8) } ?? "\"pack.zip\""
         let script: String
         if isCodePack {
-            if let codeData = Data(base64Encoded: pending.base64), let code = String(data: codeData, encoding: .utf8) {
-                UIPasteboard.general.string = code
+            guard let codeData = Data(base64Encoded: base64),
+                  let code = String(data: codeData, encoding: .utf8) else {
+                ModLibraryStore.shared.statusMessage = "This code pack is not valid UTF-8 text."
+                self.pending = nil
+                return
             }
+            UIPasteboard.general.string = code
+            // Embed code as a JSON-escaped JS string. This avoids a second
+            // base64 decode plus atob/TextDecoder/Uint8Array allocations in
+            // WebKit when installing text-based mods.
+            let codeJSON = (try? JSONSerialization.data(withJSONObject: code, options: [.fragmentsAllowed]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
             script = """
             (() => {
-              const code = new TextDecoder().decode(Uint8Array.from(atob('\(base64)'), c => c.charCodeAt(0)));
+              const code = \(codeJSON);
               const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
               const target = fields.find(el => /world.?code|code/i.test([el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' '))) ||
                              (document.querySelectorAll('textarea').length === 1 ? document.querySelector('textarea') : null);
