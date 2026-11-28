@@ -160,35 +160,25 @@ struct OptimizedWebView: UIViewRepresentable {
     private static let bloxdhubInstallScript = """
     (() => {
       if (location.hostname === 'bloxd.io' || location.hostname.endsWith('.bloxd.io')) {
-        // Inspect mutation records rather than repeatedly querying the entire
-        // game DOM on a timer while gameplay is active.
+        // Avoid a subtree-wide MutationObserver on the live game canvas.
+        // Bloxd updates its DOM frequently during play; checking only after a
+        // user click keeps pack-import detection off the animation hot path.
         const selector = 'input[type="file"]:not(:disabled)';
-        let importerPresent = Boolean(document.querySelector(selector));
         const announceImporter = () => {
-          window.webkit.messageHandlers.bloxdPackRetry.postMessage('retry');
-        };
-        if (importerPresent) announceImporter();
-        const containsImporter = node => {
-          if (!node || node.nodeType !== 1) return false;
-          return Boolean(node.matches?.(selector) || node.querySelector?.(selector));
-        };
-        new MutationObserver(records => {
-          let importerRemoved = false;
-          let importerAdded = false;
-          for (const record of records) {
-            for (const node of record.removedNodes) {
-              if (containsImporter(node)) importerRemoved = true;
-            }
-            for (const node of record.addedNodes) {
-              if (containsImporter(node)) importerAdded = true;
-            }
+          if (document.querySelector(selector)) {
+            window.webkit.messageHandlers.bloxdPackRetry.postMessage('retry');
           }
-          if (importerRemoved) importerPresent = false;
-          if (importerAdded && !importerPresent) {
-            importerPresent = true;
+        };
+        if (document.querySelector(selector)) announceImporter();
+        let retryCheckPending = false;
+        document.addEventListener('click', () => {
+          if (retryCheckPending) return;
+          retryCheckPending = true;
+          setTimeout(() => {
+            retryCheckPending = false;
             announceImporter();
-          }
-        }).observe(document.documentElement, { childList: true, subtree: true });
+          }, 250);
+        }, { capture: true, passive: true });
         return;
       }
       if (!(location.hostname === 'bloxdhub.com' || location.hostname.endsWith('.bloxdhub.com'))) return;
