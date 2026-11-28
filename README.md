@@ -21,7 +21,7 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 
 ## Mods and packs
 
-The Mods tab stores downloaded ZIP files in the app's Documents/Mods directory and keeps a small JSON library index. When a ZIP download is initiated from the embedded Bloxdhub Workshop, the WebKit download delegate saves it into this library. You can also import ZIPs through the Files picker or paste a direct HTTPS ZIP URL from Bloxdhub.
+The Mods tab stores downloaded ZIP files in the app's Documents/Mods directory and keeps a small JSON library index. When a ZIP download is initiated from the embedded Bloxdhub Workshop, the WebKit download delegate saves it into this library. You can also import ZIPs through the Files picker or paste a direct HTTPS ZIP URL from Bloxdhub. Both imported files and Workshop downloads are checked for a ZIP signature and limited to 50 MB before they enter the library, preventing oversized or unrelated files from consuming storage.
 
 Every saved ZIP has an Install button. It transfers the archive to a matching file input in the Bloxd game page and attempts to press an enabled Apply button. If Bloxd's importer is not open, open the relevant Shader Pack or Texture Pack import panel first and tap Install again. Bloxd still controls validation and application. The handoff is experimental: it may fail if Bloxd changes its UI or WebKit blocks programmatic file assignment. The in-app transfer is limited to 8 MB; larger ZIPs must be imported using Bloxd's own file picker.
 
