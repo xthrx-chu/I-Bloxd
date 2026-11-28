@@ -180,21 +180,28 @@ final class GraphicsCapabilityStore: ObservableObject {
     @Published var textureFormatsStatus = "Open Play to check"
 
     func update(_ report: [String: Any]) {
-        let available = report["available"] as? Bool ?? false
+        let webGPUExposed = report["webgpu"] as? Bool ?? (report["available"] as? Bool ?? false)
+        let adapterAvailable = report["adapterAvailable"] as? Bool ?? (report["available"] as? Bool ?? false)
         let reason = report["reason"] as? String
-        let compression = report["compression"] as? [String] ?? []
+        let compression = (report["compressedTextureFormats"] as? [String])
+            ?? (report["compression"] as? [String])
+            ?? []
         let maxTextureDimension = report["maxTextureDimension2D"] as? Int
+        let hasWebGL2 = report["webgl2"] as? Bool
 
-        webGPUStatus = available ? "WebGPU adapter available" : (reason ?? "WebGPU adapter unavailable")
-        webGLStatus = "Not probed separately; WebGPU adapter checked"
+        webGPUStatus = !webGPUExposed
+            ? "WebGPU API not exposed"
+            : (adapterAvailable ? "WebGPU adapter available" : (reason ?? "WebGPU API exposed, but no adapter is available"))
+        webGLStatus = hasWebGL2.map { $0 ? "WebGL 2 available" : "WebGL 2 unavailable" }
+            ?? "WebGL 2 not reported"
 
-        guard available else {
+        guard adapterAvailable else {
             textureFormatsStatus = "WebGPU texture compression unavailable"
             return
         }
 
         let formats = compression.isEmpty
-            ? "No optional compressed texture features reported"
+            ? "No compressed texture features reported"
             : compression.joined(separator: ", ").uppercased()
         let limit = maxTextureDimension.map { " · max 2D texture: \($0) px" } ?? ""
         textureFormatsStatus = formats + limit
