@@ -205,7 +205,7 @@ final class BloxdPackBridge {
                             }
                             if nextOffset >= totalSize {
                                 try? handle.close()
-                                self.finishZIPTransfer(webView, generation: pack.generation)
+                                self.finishZIPTransfer(webView, generation: generation)
                             } else {
                                 self.readAndSendNextChunk(handle, offset: nextOffset, totalSize: totalSize, webView: webView, generation: generation)
                             }
