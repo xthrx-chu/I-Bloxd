@@ -53,19 +53,32 @@ final class ModLibraryStore: ObservableObject {
         loadIndex()
     }
 
-    func importFiles(_ urls: [URL], kind: ModKind) throws {
-        try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
-        for source in urls {
-            let hasAccess = source.startAccessingSecurityScopedResource()
-            defer { if hasAccess { source.stopAccessingSecurityScopedResource() } }
-            let ext = source.pathExtension.isEmpty ? "zip" : source.pathExtension
-            let filename = "\(UUID().uuidString).\(ext)"
-            let destination = Self.directory.appendingPathComponent(filename)
-            try FileManager.default.copyItem(at: source, to: destination)
-            let pack = ModPack(id: UUID(), name: source.deletingPathExtension().lastPathComponent,
-                               kind: kind, filename: filename, dateAdded: Date(), sourceURL: nil)
-            packs.insert(pack, at: 0)
-        }
+    func importFiles(_ urls: [URL], kind: ModKind) async throws {
+        let directory = Self.directory
+        let imported = try await Task.detached(priority: .utility) {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var newPacks: [ModPack] = []
+            newPacks.reserveCapacity(urls.count)
+            for source in urls {
+                let hasAccess = source.startAccessingSecurityScopedResource()
+                defer { if hasAccess { source.stopAccessingSecurityScopedResource() } }
+                let ext = source.pathExtension.isEmpty ? "zip" : source.pathExtension
+                let filename = "\(UUID().uuidString).\(ext)"
+                let destination = directory.appendingPathComponent(filename)
+                try FileManager.default.copyItem(at: source, to: destination)
+                newPacks.append(ModPack(
+                    id: UUID(),
+                    name: source.deletingPathExtension().lastPathComponent,
+                    kind: kind,
+                    filename: filename,
+                    dateAdded: Date(),
+                    sourceURL: nil
+                ))
+            }
+            return newPacks
+        }.value
+
+        packs.insert(contentsOf: imported, at: 0)
         try saveIndex()
     }
 
@@ -272,7 +285,14 @@ struct ModsView: View {
             }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.zip, .archive], allowsMultipleSelection: true) { result in
                 do {
-                    try store.importFiles(try result.get(), kind: selectedKind)
+                    let urls = try result.get()
+                    Task {
+                        do {
+                            try await store.importFiles(urls, kind: selectedKind)
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
+                    }
                 } catch {
                     errorMessage = error.localizedDescription
                 }
