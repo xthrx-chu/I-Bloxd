@@ -149,6 +149,7 @@ struct ModsView: View {
                 } else {
                     List {
                         Section {
+                            kindPicker
                             actionButtons
                                 .listRowBackground(Color.clear)
                         }
@@ -169,10 +170,20 @@ struct ModsView: View {
                                             .foregroundStyle(.tertiary)
                                     }
                                     Spacer()
-                                    ShareLink(item: pack.fileURL) {
-                                        Image(systemName: "square.and.arrow.up")
+                                    if pack.fileURL.pathExtension.lowercased() == "zip" {
+                                        Button {
+                                            do {
+                                                try BloxdPackBridge.shared.queue(pack)
+                                                selectedTab = .play
+                                            } catch {
+                                                errorMessage = error.localizedDescription
+                                            }
+                                        } label: {
+                                            Image(systemName: "arrowshape.turn.up.right.fill")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .accessibilityLabel("Send ZIP to Bloxd")
                                     }
-                                    .buttonStyle(.borderless)
                                 }
                                 .padding(.vertical, 4)
                                 .swipeActions {
@@ -218,6 +229,15 @@ struct ModsView: View {
             }
         }
         .navigationViewStyle(.stack)
+    }
+
+    private var kindPicker: some View {
+        Picker("Content type", selection: $selectedKind) {
+            ForEach(ModKind.allCases) { kind in
+                Text(kind.rawValue).tag(kind)
+            }
+        }
+        .pickerStyle(.segmented)
     }
 
     private var actionButtons: some View {
