@@ -149,12 +149,13 @@ final class BloxdPackBridge {
                 .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
               await new Promise(resolve => {
                 let finished = false;
+                let timeout;
                 const finish = button => {
-                  if (finished) return;
+                  if (finished || !button) return;
                   finished = true;
                   observer.disconnect();
                   clearTimeout(timeout);
-                  if (button) button.click();
+                  button.click();
                   resolve();
                 };
                 const observer = new MutationObserver(() => finish(findApply()));
@@ -164,7 +165,12 @@ final class BloxdPackBridge {
                   attributes: true,
                   attributeFilter: ['disabled']
                 });
-                const timeout = setTimeout(() => finish(null), 5000);
+                timeout = setTimeout(() => {
+                  if (finished) return;
+                  finished = true;
+                  observer.disconnect();
+                  resolve();
+                }, 5000);
                 finish(findApply());
               });
               return 'file-sent';
