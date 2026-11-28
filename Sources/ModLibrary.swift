@@ -1,6 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum ModLibraryPaths {
+    static let directory = ModLibraryPaths.directory
+}
+
 enum ModKind: String, CaseIterable, Codable, Identifiable {
     case shader = "Shader Pack"
     case texture = "Texture Pack"
