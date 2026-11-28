@@ -119,10 +119,19 @@ final class BloxdPackBridge {
         } else {
             script = """
             (() => {
-              const raw = atob('\(payload)');
-              const bytes = new Uint8Array(raw.length);
-              for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-              const file = new File([bytes], \(filenameJSON), { type: 'application/zip' });
+              // Decode in bounded chunks instead of holding one full-size
+              // atob() string and one equally large Uint8Array at the same time.
+              // 64 KiB is divisible by four, so each base64 slice is independent.
+              const encoded = '\(payload)';
+              const parts = [];
+              const chunkSize = 64 * 1024;
+              for (let offset = 0; offset < encoded.length; offset += chunkSize) {
+                const raw = atob(encoded.slice(offset, offset + chunkSize));
+                const bytes = new Uint8Array(raw.length);
+                for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+                parts.push(bytes);
+              }
+              const file = new File(parts, \(filenameJSON), { type: 'application/zip' });
               const transfer = new DataTransfer();
               transfer.items.add(file);
               const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
