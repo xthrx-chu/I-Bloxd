@@ -20,6 +20,7 @@ final class BloxdPackBridge {
     private var isPreparingPack = false
     private var isDeliveringPack = false
     private var importerReady = false
+    private var gamePageReady = false
     private var activeTransferID: String?
     private var activeTransferFileURL: URL?
     private let transferChunkSize = 512 * 1024
@@ -30,22 +31,32 @@ final class BloxdPackBridge {
 
     func setImporterReady(_ ready: Bool) {
         importerReady = ready
-        guard !ready else {
+        if ready {
             tryDeliverPending()
-            return
-        }
-
-        // Code mods can be inserted without the ZIP importer. Cancel only an
-        // active archive transfer, and retain its source file for a later retry.
-        if let transferID = activeTransferID, let webView = gameWebView {
+        } else if let transferID = activeTransferID, let webView = gameWebView {
+            // Code mods do not use the ZIP importer. Only archive transfers
+            // are cancelled when the user closes the pack panel.
             clearTransfer(transferID, webView: webView)
+        }
+    }
+
+    func setGamePageReady(_ ready: Bool) {
+        gamePageReady = ready
+        if !ready {
+            importerReady = false
+            if let transferID = activeTransferID, let webView = gameWebView {
+                clearTransfer(transferID, webView: webView)
+            }
+        } else {
+            tryDeliverPending()
         }
     }
 
     func attach(_ webView: WKWebView, isGame: Bool) {
         if isGame {
             gameWebView = webView
-            tryDeliverPending()
+            gamePageReady = false
+            importerReady = false
         }
     }
 
@@ -56,6 +67,7 @@ final class BloxdPackBridge {
 
     func tryDeliverPending() {
         guard let webView = gameWebView,
+              gamePageReady,
               let pack = pendingPack,
               !isPreparingPack,
               !isDeliveringPack,
