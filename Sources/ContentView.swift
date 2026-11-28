@@ -155,6 +155,7 @@ struct ShopView: View {
 struct SettingsView: View {
     @Binding var reloadToken: UUID
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
+    @State private var availableMemory = ProcessMemoryDiagnostics.availableMemoryDescription
 
     var body: some View {
         NavigationView {
@@ -166,6 +167,29 @@ struct SettingsView: View {
                     } label: {
                         Label("Reload game session", systemImage: "arrow.clockwise")
                     }
+                }
+                Section("JIT & Memory") {
+                    Label("WebKit JavaScript engine", systemImage: "bolt.fill")
+                    Text("Bloxd runs inside WKWebView. iOS manages JavaScript JIT for WebKit; I-Bloxd cannot force-enable JIT with an app switch. The WebKit content process is managed separately by the operating system.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
+                    HStack {
+                        Label("Available process memory", systemImage: "memorychip")
+                        Spacer()
+                        Text(availableMemory)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        availableMemory = ProcessMemoryDiagnostics.availableMemoryDescription
+                    } label: {
+                        Label("Refresh memory reading", systemImage: "arrow.clockwise")
+                    }
+
+                    Text("This build requests Apple's Increased Memory Limit and Extended Virtual Addressing entitlements. iOS only honors them on supported devices when the app is signed with a provisioning profile authorized for those capabilities. The unsigned IPA does not activate them by itself.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 Section("Performance") {
                     Label("Hardware-accelerated WebKit", systemImage: "cpu")
