@@ -11,6 +11,8 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 - Local library with pack type, date, delete, and send-to-game actions
 - Per-pack Install button that attempts to hand ZIP files to Bloxd's pack importer
 - Injected Download & Install button beside direct Bloxdhub Workshop ZIP downloads and code-mod panels
+- Apple memory capability requests plus an in-app available-memory diagnostic
+- WebKit-managed JavaScript execution for the embedded game
 - Automatic cookie cleanup on every app launch (website sign-ins may need to be repeated; local storage and cached assets are preserved)
 - WKWebView configuration tuned for touch gameplay and platform GPU acceleration
 - Session reload and keep-screen-awake controls
@@ -27,6 +29,19 @@ On Bloxdhub Workshop item detail pages, I-Bloxd injects a Download & Install but
 **Shader compatibility:** Bloxd shader packs require the New WebGPU Renderer and a device/browser that exposes WebGPU to the game. Bloxdhub's guide currently recommends a recent desktop Chrome or Edge; WebGPU availability in iOS WKWebView is not guaranteed. Some game modes also disable shader packs. Texture packs and other mods may use different import flows, so the generic ZIP handoff is not a promise that every Workshop item can be applied automatically.
 
 See the [Bloxdhub shader loading guide](https://bloxdhub.com/guides/how-to-use-shader-packs-in-bloxd) and the [Workshop](https://bloxdhub.com/workshop).
+
+## JIT and memory capabilities
+
+Bloxd is a JavaScript game hosted in `WKWebView`. JavaScript JIT is part of Apple's WebKit runtime and is controlled by iOS. An ordinary third-party app cannot add a reliable switch to force JIT on for WebKit's separate web-content process. The app keeps JavaScript enabled and lets WebKit select its supported execution mode; no unsupported JIT entitlement or private API is injected.
+
+The Xcode project now references `Entitlements.plist`, which requests:
+
+- `com.apple.developer.kernel.increased-memory-limit`
+- `com.apple.developer.kernel.extended-virtual-addressing`
+
+These are requests, not a way to override iOS memory policy. Apple documents that the increased memory limit is available only on some device models, and that the app must continue to work when extra memory is unavailable. The entitlements only take effect when a signing identity and provisioning profile authorized for these capabilities are used. The current GitHub workflow deliberately produces an **unsigned** IPA, so that artifact does not receive the capabilities merely because the plist is present. A free-account or generic sideload signature cannot be assumed to authorize them.
+
+Settings displays the current process-available-memory estimate using Apple's `os_proc_available_memory()` API. This is a changing estimate, not the app's configured memory ceiling or a guaranteed amount of free physical RAM.
 
 ## Reference analysis
 
