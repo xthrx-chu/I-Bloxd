@@ -307,8 +307,7 @@ struct OptimizedWebView: UIViewRepresentable {
             DispatchQueue.main.async {
                 guard !context.coordinator.hasStartedInitialLoad else { return }
                 context.coordinator.hasStartedInitialLoad = true
-                var request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
-                request.setValue("I-Bloxd", forHTTPHeaderField: "X-Requested-With")
+                let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
                 webView.load(request)
             }
         }
@@ -347,8 +346,8 @@ struct OptimizedWebView: UIViewRepresentable {
         var hasStartedInitialLoad = false
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.frameInfo.isMainFrame,
-                  let host = message.frameInfo.securityOrigin.host.lowercased() as String? else { return }
+            guard message.frameInfo.isMainFrame else { return }
+            let host = message.frameInfo.securityOrigin.host.lowercased()
             if message.name == "bloxdPackRetry" {
                 guard host == "bloxd.io" || host.hasSuffix(".bloxd.io") else { return }
                 Task { @MainActor in BloxdPackBridge.shared.tryDeliverPending() }
