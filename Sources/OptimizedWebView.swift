@@ -119,14 +119,22 @@ struct OptimizedWebView: UIViewRepresentable {
     (() => {
       if (location.hostname === 'bloxd.io' || location.hostname.endsWith('.bloxd.io')) {
         let hasFileInput = false;
+        let retryScheduled = false;
         const retryWhenImporterOpens = () => {
-          const found = document.querySelector('input[type="file"]:not(:disabled)');
-          if (found && !hasFileInput) {
-            hasFileInput = true;
-            window.webkit.messageHandlers.bloxdPackRetry.postMessage('retry');
-          } else if (!found) {
-            hasFileInput = false;
-          }
+          // Bloxd's importer can update many DOM nodes in one render. Coalesce
+          // observer notifications to one lightweight check per animation frame.
+          if (retryScheduled) return;
+          retryScheduled = true;
+          requestAnimationFrame(() => {
+            retryScheduled = false;
+            const found = document.querySelector('input[type="file"]:not(:disabled)');
+            if (found && !hasFileInput) {
+              hasFileInput = true;
+              window.webkit.messageHandlers.bloxdPackRetry.postMessage('retry');
+            } else if (!found) {
+              hasFileInput = false;
+            }
+          });
         };
         retryWhenImporterOpens();
         new MutationObserver(retryWhenImporterOpens).observe(document.documentElement, { childList: true, subtree: true });
