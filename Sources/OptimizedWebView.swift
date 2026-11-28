@@ -10,7 +10,12 @@ extension Notification.Name {
 final class BloxdPackBridge {
     static let shared = BloxdPackBridge()
     private weak var gameWebView: WKWebView?
+    // Keep only a file URL while the game is not ready. Base64 expands a ZIP
+    // by roughly one third, so retaining it during tab switches needlessly
+    // increases the app's resident memory footprint.
+    private var pendingPack: (fileURL: URL, filename: String)?
     private var pending: (base64: String, filename: String)?
+    private var isPreparingPack = false
 
     func attach(_ webView: WKWebView, isGame: Bool) {
         if isGame {
@@ -20,24 +25,44 @@ final class BloxdPackBridge {
     }
 
     func queue(_ pack: ModPack) async throws {
-        let fileURL = pack.fileURL
-        // File I/O and base64 expansion happen away from the main actor. The
-        // size check runs before allocation so oversized packs never spike RAM.
-        let base64 = try await Task.detached(priority: .userInitiated) {
-            let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
-            let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-            guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
-                throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
-            }
-            let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
-            return data.base64EncodedString()
-        }.value
-        pending = (base64, pack.fileURL.lastPathComponent)
+        pendingPack = (pack.fileURL, pack.fileURL.lastPathComponent)
+        pending = nil
         tryDeliverPending()
     }
 
     func tryDeliverPending() {
-        guard let webView = gameWebView, let pending else { return }
+        guard let webView = gameWebView else { return }
+        if pending == nil {
+            guard let pack = pendingPack, !isPreparingPack else { return }
+            isPreparingPack = true
+            let fileURL = pack.fileURL
+            let filename = pack.filename
+            // Defer disk reads and base64 expansion until the game WebView is
+            // attached, and perform both off the main thread.
+            Task {
+                do {
+                    let base64 = try await Task.detached(priority: .userInitiated) {
+                        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+                        let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+                        guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
+                            throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
+                        }
+                        let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
+                        return data.base64EncodedString()
+                    }.value
+                    guard self.pendingPack?.fileURL == fileURL else { return }
+                    self.pending = (base64, filename)
+                    self.pendingPack = nil
+                } catch {
+                    ModLibraryStore.shared.statusMessage = error.localizedDescription
+                    self.pendingPack = nil
+                }
+                self.isPreparingPack = false
+                self.tryDeliverPending()
+            }
+            return
+        }
+        guard let pending else { return }
         let isCodePack = ["js", "txt"].contains((pending.filename as NSString).pathExtension.lowercased())
         let base64 = pending.base64
         // Encode the filename as a JavaScript string literal. Removing only
