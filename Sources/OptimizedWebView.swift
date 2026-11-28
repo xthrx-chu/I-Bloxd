@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UIKit
 
 extension Notification.Name {
     static let ibloxdOpenGame = Notification.Name("io.xthrx.ibloxd.openGame")
@@ -29,40 +30,71 @@ final class BloxdPackBridge {
 
     func tryDeliverPending() {
         guard let webView = gameWebView, let pending else { return }
+        let isCodePack = ["js", "txt"].contains((pending.filename as NSString).pathExtension.lowercased())
         let base64 = pending.data.base64EncodedString()
         let safeName = pending.filename.replacingOccurrences(of: "'", with: "")
-        let script = """
-        (() => {
-          const raw = atob('\(base64)');
-          const bytes = new Uint8Array(raw.length);
-          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-          const file = new File([bytes], '\(safeName)', { type: 'application/zip' });
-          const transfer = new DataTransfer();
-          transfer.items.add(file);
-          const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
-          const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
-          if (!input) return 'no-file-input';
-          try {
-            input.files = transfer.files;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            setTimeout(() => {
-              const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
-                .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
-              if (apply) apply.click();
-            }, 650);
-            return 'file-sent';
-          } catch (error) {
-            return 'file-transfer-blocked';
-          }
-        })();
-        """
+        let script: String
+        if isCodePack {
+            if let code = String(data: pending.data, encoding: .utf8) {
+                UIPasteboard.general.string = code
+            }
+            script = """
+            (() => {
+              const code = new TextDecoder().decode(Uint8Array.from(atob('\(base64)'), c => c.charCodeAt(0)));
+              const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
+              const target = fields.find(el => /world.?code|code/i.test([el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' '))) ||
+                             (document.querySelectorAll('textarea').length === 1 ? document.querySelector('textarea') : null);
+              if (!target) return 'code-copied';
+              if (target.isContentEditable) target.textContent = code;
+              else {
+                const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value')?.set;
+                if (setter) setter.call(target, code); else target.value = code;
+              }
+              target.dispatchEvent(new Event('input', { bubbles: true }));
+              target.dispatchEvent(new Event('change', { bubbles: true }));
+              return 'code-inserted';
+            })();
+            """
+        } else {
+            script = """
+            (() => {
+              const raw = atob('\(base64)');
+              const bytes = new Uint8Array(raw.length);
+              for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+              const file = new File([bytes], '\(safeName)', { type: 'application/zip' });
+              const transfer = new DataTransfer();
+              transfer.items.add(file);
+              const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
+              const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
+              if (!input) return 'no-file-input';
+              try {
+                input.files = transfer.files;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+                setTimeout(() => {
+                  const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
+                    .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
+                  if (apply) apply.click();
+                }, 650);
+                return 'file-sent';
+              } catch (error) {
+                return 'file-transfer-blocked';
+              }
+            })();
+            """
+        }
         webView.evaluateJavaScript(script) { [weak self] result, error in
             guard let self else { return }
             Task { @MainActor in
                 if let result = result as? String, result == "file-sent" {
                     self.pending = nil
                     ModLibraryStore.shared.statusMessage = "The pack was sent to Bloxd. If the game shows an Apply button, check that it completed."
+                } else if let result = result as? String, result == "code-inserted" {
+                    self.pending = nil
+                    ModLibraryStore.shared.statusMessage = "The mod code was inserted into Bloxd's code field. Review it and save the world."
+                } else if let result = result as? String, result == "code-copied" {
+                    self.pending = nil
+                    ModLibraryStore.shared.statusMessage = "The mod code was copied. Paste it into Bloxd's world-code editor."
                 } else if let result = result as? String, result == "no-file-input" {
                     ModLibraryStore.shared.statusMessage = "Open Bloxd's pack importer first, then tap Install again. The ZIP is still saved in Mods."
                 } else {
@@ -243,12 +275,18 @@ struct OptimizedWebView: UIViewRepresentable {
             }
             guard message.name == "bloxdPackInstall",
                   let body = message.body as? [String: Any],
-                  let rawURL = body["url"] as? String,
                   let name = body["name"] as? String else { return }
             let kind = ModKind(rawValue: body["kind"] as? String ?? "") ?? .other
             Task { @MainActor in
                 do {
-                    let pack = try await ModLibraryStore.shared.download(from: rawURL, name: name, kind: kind)
+                    let pack: ModPack
+                    if let code = body["code"] as? String {
+                        pack = try ModLibraryStore.shared.saveCodePack(name: name, code: code)
+                    } else if let rawURL = body["url"] as? String {
+                        pack = try await ModLibraryStore.shared.download(from: rawURL, name: name, kind: kind)
+                    } else {
+                        return
+                    }
                     try BloxdPackBridge.shared.queue(pack)
                     NotificationCenter.default.post(name: .ibloxdOpenGame, object: nil)
                 } catch {
