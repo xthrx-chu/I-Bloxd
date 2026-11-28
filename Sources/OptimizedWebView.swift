@@ -88,8 +88,14 @@ final class BloxdPackBridge {
                 }
             } catch {
                 self.isPreparingPack = false
-                ModLibraryStore.shared.statusMessage = error.localizedDescription
-                self.pendingPack = nil
+                // A newer pack may have been queued while this detached read
+                // was running. Only clear the item that actually failed.
+                if self.pendingPack?.fileURL == pack.fileURL {
+                    self.pendingPack = nil
+                    ModLibraryStore.shared.statusMessage = error.localizedDescription
+                } else {
+                    self.tryDeliverPending()
+                }
             }
         }
     }
