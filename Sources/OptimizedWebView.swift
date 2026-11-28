@@ -169,8 +169,16 @@ struct OptimizedWebView: UIViewRepresentable {
                  url.pathname.toLowerCase().endsWith('.zip');
         } catch (_) { return false; }
       };
-      const addInstallButton = () => {
-        Array.from(document.querySelectorAll('a[href]')).filter(isPackDownload).forEach(anchor => {
+      // Search only the initial document or newly-added subtrees. Re-scanning
+      // every Workshop link after every DOM mutation wastes main-thread time.
+      const elementsMatching = (root, selector) => {
+        const matches = [];
+        if (root.nodeType === 1 && root.matches(selector)) matches.push(root);
+        if (root.querySelectorAll) matches.push(...root.querySelectorAll(selector));
+        return matches;
+      };
+      const addInstallButton = root => {
+        elementsMatching(root, 'a[href]').filter(isPackDownload).forEach(anchor => {
           if (anchor.dataset.ibloxdEnhanced === '1') return;
           anchor.dataset.ibloxdEnhanced = '1';
           const button = document.createElement('button');
@@ -196,8 +204,8 @@ struct OptimizedWebView: UIViewRepresentable {
           anchor.insertAdjacentElement('afterend', button);
         });
       };
-      const addCodeInstallButton = () => {
-        const heading = Array.from(document.querySelectorAll('h2,h3,h4,button,[role="button"]'))
+      const addCodeInstallButton = root => {
+        const heading = elementsMatching(root, 'h2,h3,h4,button,[role="button"]')
           .find(el => (el.textContent || '').trim().toLowerCase() === 'get the code');
         if (!heading || heading.dataset.ibloxdCodeEnhanced === '1') return;
         heading.dataset.ibloxdCodeEnhanced = '1';
@@ -245,21 +253,20 @@ struct OptimizedWebView: UIViewRepresentable {
         });
         heading.insertAdjacentElement('afterend', button);
       };
-      let enhancementScheduled = false;
-      const scheduleEnhancements = () => {
-        if (enhancementScheduled) return;
-        enhancementScheduled = true;
-        // Workshop pages can emit bursts of DOM mutations. A short debounce
-        // avoids rescanning every frame while still enhancing newly-added links
-        // promptly after the page settles.
-        setTimeout(() => {
-          enhancementScheduled = false;
-          addInstallButton();
-          addCodeInstallButton();
-        }, 160);
+      const enhanceSubtree = root => {
+        addInstallButton(root);
+        addCodeInstallButton(root);
       };
-      scheduleEnhancements();
-      new MutationObserver(scheduleEnhancements).observe(document.documentElement, { childList: true, subtree: true });
+      enhanceSubtree(document);
+      // MutationObserver batches DOM changes for us. Process only inserted
+      // subtrees instead of repeatedly querying the entire Workshop document.
+      new MutationObserver(records => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node.nodeType === 1) enhanceSubtree(node);
+          }
+        }
+      }).observe(document.documentElement, { childList: true, subtree: true });
     })();
     """
 
