@@ -3,7 +3,7 @@ import os
 
 enum ProcessMemoryDiagnostics {
     static var availableBytes: UInt64 {
-        os_proc_available_memory()
+        UInt64(os_proc_available_memory())
     }
 
     static var availableMemoryDescription: String {
