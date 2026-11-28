@@ -20,10 +20,15 @@ final class BloxdPackBridge {
     }
 
     func queue(_ pack: ModPack) throws {
-        let data = try Data(contentsOf: pack.fileURL)
-        guard data.count <= 8 * 1024 * 1024 else {
-            throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This ZIP is larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import it."])
+        // Check the on-disk size before allocating the file into memory. This
+        // prevents a large archive from briefly exhausting the app's memory
+        // just to reject it at the 8 MB WebKit handoff limit.
+        let attributes = try FileManager.default.attributesOfItem(atPath: pack.fileURL.path)
+        let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
+            throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
         }
+        let data = try Data(contentsOf: pack.fileURL, options: [.mappedIfSafe])
         pending = (data, pack.fileURL.lastPathComponent)
         tryDeliverPending()
     }
