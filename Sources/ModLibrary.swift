@@ -69,11 +69,12 @@ final class ModLibraryStore: ObservableObject {
         try saveIndex()
     }
 
-    func download(from rawURL: String, name: String, kind: ModKind) async throws {
+    @discardableResult
+    func download(from rawURL: String, name: String, kind: ModKind) async throws -> ModPack {
         guard let url = URL(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines)),
               url.scheme?.lowercased() == "https",
               let host = url.host?.lowercased(),
-              host == "bloxdhub.com" || host.hasSuffix(".bloxdhub.com") else {
+              (host == "bloxdhub.com" || host.hasSuffix(".bloxdhub.com")) else {
             throw ModLibraryError.invalidURL
         }
         let (temporaryURL, response) = try await URLSession.shared.download(from: url)
@@ -91,6 +92,7 @@ final class ModLibraryStore: ObservableObject {
                            kind: kind, filename: filename, dateAdded: Date(), sourceURL: url.absoluteString)
         packs.insert(pack, at: 0)
         try saveIndex()
+        return pack
     }
 
     func registerDownloadedFile(at fileURL: URL, sourceURL: URL?, name: String, kind: ModKind) {
@@ -198,10 +200,11 @@ struct ModsView: View {
                                                 errorMessage = error.localizedDescription
                                             }
                                         } label: {
-                                            Image(systemName: "arrowshape.turn.up.right.fill")
+                                            Label("Install", systemImage: "arrow.down.to.line")
+                                                .font(.subheadline.weight(.semibold))
                                         }
-                                        .buttonStyle(.borderless)
-                                        .accessibilityLabel("Send ZIP to Bloxd")
+                                        .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
                                     }
                                 }
                                 .padding(.vertical, 4)
