@@ -3,7 +3,7 @@ name: Build I-Bloxd iOS
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "perf/**"]
     paths:
       - "Sources/**"
       - "project.yml"
