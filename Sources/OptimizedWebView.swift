@@ -170,9 +170,13 @@ final class GraphicsCapabilityStore: ObservableObject {
         let hasWebGL2 = values["webgl2"] as? Bool ?? false
         let formats = values["compressedTextureFormats"] as? [String] ?? []
 
-        webGPUStatus = hasWebGPU ? "WebGPU API exposed" : "WebGPU API not exposed"
+        webGPUStatus = hasWebGPU ? "WebGPU API exposed; checking adapter" : "WebGPU API not exposed"
         webGLStatus = hasWebGL2 ? "WebGL 2 available" : "WebGL 2 unavailable"
         textureFormatsStatus = formats.isEmpty ? "No compressed texture extensions detected" : formats.joined(separator: ", ")
+    }
+
+    func updateWebGPUAdapter(_ available: Bool) {
+        webGPUStatus = available ? "WebGPU adapter available" : "WebGPU API exposed, but no adapter is available"
     }
 }
 
@@ -415,6 +419,7 @@ struct OptimizedWebView: UIViewRepresentable {
 
         configuration.userContentController.add(context.coordinator, name: "bloxdPackInstall")
         configuration.userContentController.add(context.coordinator, name: "bloxdPackRetry")
+        configuration.userContentController.add(context.coordinator, name: "bloxdGraphicsProbe")
         configuration.userContentController.add(context.coordinator, name: "bloxdGraphics")
         configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
@@ -617,6 +622,11 @@ struct OptimizedWebView: UIViewRepresentable {
               const extensions = gl ? (gl.getSupportedExtensions() || []) : [];
               const compressed = extensions.filter(name => /compressed_texture/i.test(name));
               const webgpu = !!(navigator.gpu && typeof navigator.gpu.requestAdapter === 'function');
+              if (webgpu) {
+                navigator.gpu.requestAdapter()
+                  .then(adapter => window.webkit.messageHandlers.bloxdGraphicsProbe.postMessage({ adapterAvailable: !!adapter }))
+                  .catch(() => window.webkit.messageHandlers.bloxdGraphicsProbe.postMessage({ adapterAvailable: false }));
+              }
               gl?.getExtension('WEBGL_lose_context')?.loseContext();
               return { webgpu, webgl2: !!gl, compressedTextureFormats: compressed };
             })();
