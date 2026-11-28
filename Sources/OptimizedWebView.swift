@@ -424,6 +424,7 @@ struct OptimizedWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
         var lastReloadToken: UUID?
         var hasStartedInitialLoad = false
+        private var hasProbedGraphicsCapabilities = false
         private var isRecoveringFromTerminatedContentProcess = false
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -527,6 +528,15 @@ struct OptimizedWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isRecoveringFromTerminatedContentProcess = false
             BloxdPackBridge.shared.tryDeliverPending()
+
+            // Probe only the game origin, and only once per content session.
+            // Running WebGL capability checks on Workshop navigations or every
+            // in-game route change would create needless graphics work.
+            let host = webView.url?.host?.lowercased() ?? ""
+            guard !hasProbedGraphicsCapabilities,
+                  host == "bloxd.io" || host.hasSuffix(".bloxd.io") else { return }
+            hasProbedGraphicsCapabilities = true
+
             let probe = """
             (() => {
               const canvas = document.createElement('canvas');
