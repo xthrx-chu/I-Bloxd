@@ -206,10 +206,11 @@ final class BloxdPackBridge {
                     }
 
                     let requestedCount = min(self.transferChunkSize, byteCount - offset)
-                    let chunk = try await Task.detached(priority: .userInitiated) {
-                        try handle.read(upToCount: requestedCount) ?? Data()
+                    let encodedChunk = try await Task.detached(priority: .userInitiated) { () throws -> (base64: String, byteCount: Int) in
+                        let data = try handle.read(upToCount: requestedCount) ?? Data()
+                        return (data.base64EncodedString(), data.count)
                     }.value
-                    guard !chunk.isEmpty else {
+                    guard encodedChunk.byteCount > 0 else {
                         throw NSError(domain: "I-Bloxd", code: 4, userInfo: [NSLocalizedDescriptionKey: "The pack file ended before the transfer completed."])
                     }
 
@@ -225,7 +226,7 @@ final class BloxdPackBridge {
                         """,
                         arguments: [
                             "transferID": transferID,
-                            "base64": chunk.base64EncodedString(),
+                            "base64": encodedChunk.base64,
                             "offset": offset
                         ],
                         in: nil,
@@ -238,7 +239,7 @@ final class BloxdPackBridge {
                     guard (result as? Bool) == true else {
                         throw NSError(domain: "I-Bloxd", code: 5, userInfo: [NSLocalizedDescriptionKey: "WebKit rejected a pack transfer chunk."])
                     }
-                    offset += chunk.count
+                    offset += encodedChunk.byteCount
                 }
 
                 let result = try await webView.callAsyncJavaScript(
