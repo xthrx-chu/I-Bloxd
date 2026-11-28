@@ -74,8 +74,12 @@ final class BloxdPackBridge {
                         self.pending = (payload, filename)
                     }
                 } catch {
-                    ModLibraryStore.shared.statusMessage = error.localizedDescription
-                    self.pendingPack = nil
+                    // A failed older read must not discard a newer pack queued
+                    // while that read was in progress.
+                    if self.pendingPack?.fileURL == fileURL {
+                        ModLibraryStore.shared.statusMessage = error.localizedDescription
+                        self.pendingPack = nil
+                    }
                 }
                 self.isPreparingPack = false
                 self.tryDeliverPending()
