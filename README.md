@@ -7,7 +7,7 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 - Native SwiftUI home, play, shop, and settings tabs
 - Dedicated Bloxd.io game surface with minimal browser chrome
 - Integrated Bloxdhub browsing tab
-- Persistent website storage for sign-in and session continuity
+- Automatic cookie cleanup on every app launch (website sign-ins may need to be repeated; local storage and cached assets are preserved)
 - WKWebView configuration tuned for touch gameplay and platform GPU acceleration
 - Session reload and keep-screen-awake controls
 - GitHub Actions workflow that packages an unsigned iOS IPA
@@ -37,7 +37,7 @@ The game remains Bloxd's own web game. I-Bloxd does not copy or reimplement Blox
 I-Bloxd is an independent, unofficial client. It is not affiliated with, endorsed by, or sponsored by Bloxd LTD. Bloxd.io and Bloxdhub are third-party services, and their terms, login systems, content, and availability apply.
 
 
-## Ad filtering
+## Automatic cookie cleanup\n\nOn every app launch, before either embedded website is loaded, I-Bloxd deletes cookies from its shared WebKit website data store. This helps remove stale login/session cookies, but it also signs users out of Bloxd/Bloxdhub when those services rely on cookies. Local storage and cached website assets are intentionally preserved.\n\n## Ad filtering
 
 I-Bloxd does not integrate an advertising SDK. Its embedded game and shop WebViews also install a conservative WebKit content rule list that blocks requests to a set of common third-party advertising networks (including DoubleClick, Google Syndication, Adnxs, Taboola and Outbrain).
 
