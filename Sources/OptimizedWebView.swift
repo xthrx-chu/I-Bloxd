@@ -1,6 +1,60 @@
 import SwiftUI
 import WebKit
 
+@MainActor
+final class BloxdPackBridge {
+    static let shared = BloxdPackBridge()
+    private weak var webView: WKWebView?
+    private var pending: (data: Data, filename: String)?
+
+    func attach(_ webView: WKWebView) {
+        self.webView = webView
+        tryDeliverPending()
+    }
+
+    func queue(_ pack: ModPack) throws {
+        let data = try Data(contentsOf: pack.fileURL)
+        guard data.count <= 8 * 1024 * 1024 else {
+            throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This ZIP is larger than the 8 MB in-app transfer limit. Open it from Bloxd's own file chooser instead."])
+        }
+        pending = (data, pack.fileURL.lastPathComponent)
+        tryDeliverPending()
+    }
+
+    func tryDeliverPending() {
+        guard let webView, let pending else { return }
+        let base64 = pending.data.base64EncodedString()
+        let safeName = pending.filename.replacingOccurrences(of: "'", with: "")
+        let script = """
+        (() => {
+          const raw = atob('\(base64)');
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          const file = new File([bytes], '\(safeName)', { type: 'application/zip' });
+          const transfer = new DataTransfer();
+          transfer.items.add(file);
+          const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
+          const input = inputs.find(el => /zip/i.test(el.accept || '')) || inputs[0];
+          if (!input) return 'no-file-input';
+          try {
+            input.files = transfer.files;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            return 'file-sent';
+          } catch (error) {
+            return 'file-transfer-blocked';
+          }
+        })();
+        """
+        webView.evaluateJavaScript(script) { [weak self] result, error in
+            guard let self else { return }
+            if let result = result as? String, result == "file-sent" {
+                self.pending = nil
+            }
+        }
+    }
+}
+
 /// WKWebView wrapper with a conservative third-party ad-network content blocker.
 /// The filter targets known advertising hosts; it does not rewrite Bloxd game code
 /// or block the first-party Bloxd domains.
@@ -58,6 +112,7 @@ struct OptimizedWebView: UIViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
+        BloxdPackBridge.shared.attach(webView)
         webView.uiDelegate = context.coordinator
         webView.isOpaque = false
         webView.backgroundColor = .black
@@ -101,6 +156,10 @@ struct OptimizedWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var lastReloadToken: UUID?
         var hasStartedInitialLoad = false
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            BloxdPackBridge.shared.tryDeliverPending()
+        }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             print("I-Bloxd navigation failed: \(error.localizedDescription)")
