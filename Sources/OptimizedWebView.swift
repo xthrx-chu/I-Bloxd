@@ -84,10 +84,16 @@ struct OptimizedWebView: UIViewRepresentable {
 
     private static let bloxdhubInstallScript = """
     (() => {
-      if (!/^(?:[a-z0-9-]+\\.)*bloxdhub\\.com$/i.test(location.hostname)) return;
-      const installSelector = 'a[href*="media.bloxdhub.com/workshop-files/"][href$=".zip"], a[href*="/workshop-files/"][href*=".zip"]';
+      if (!(location.hostname === 'bloxdhub.com' || location.hostname.endsWith('.bloxdhub.com'))) return;
+      const isPackDownload = anchor => {
+        try {
+          const url = new URL(anchor.href, location.href);
+          return (url.hostname === 'media.bloxdhub.com' || url.hostname.endsWith('.bloxdhub.com')) &&
+                 url.pathname.toLowerCase().endsWith('.zip');
+        } catch (_) { return false; }
+      };
       const addInstallButton = () => {
-        document.querySelectorAll(installSelector).forEach(anchor => {
+        Array.from(document.querySelectorAll('a[href]')).filter(isPackDownload).forEach(anchor => {
           if (anchor.dataset.ibloxdEnhanced === '1') return;
           anchor.dataset.ibloxdEnhanced = '1';
           const button = document.createElement('button');
