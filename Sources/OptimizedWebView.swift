@@ -18,7 +18,7 @@ final class BloxdPackBridge {
     private var isPreparingPack = false
     private var importerReady = false
 
-    private func isCodePack(_ filename: String) -> Bool {
+    private func isCodeFile(_ filename: String) -> Bool {
         ["js", "txt"].contains((filename as NSString).pathExtension.lowercased())
     }
 
@@ -27,7 +27,7 @@ final class BloxdPackBridge {
         if !ready {
             // Code mods do not use the ZIP importer; keep their small text
             // payload available while releasing expanded archive data.
-            if let pack = pendingPack, !isCodePack(pack.filename) {
+            if let pack = pendingPack, !isCodeFile(pack.filename) {
                 pending = nil
             }
         } else {
@@ -52,7 +52,7 @@ final class BloxdPackBridge {
         guard let webView = gameWebView else { return }
         if pending == nil {
             guard let pack = pendingPack, !isPreparingPack else { return }
-            guard isCodePack(pack.filename) || importerReady else { return }
+            guard isCodeFile(pack.filename) || importerReady else { return }
             isPreparingPack = true
             let fileURL = pack.fileURL
             let filename = pack.filename
@@ -94,7 +94,7 @@ final class BloxdPackBridge {
             return
         }
         guard let pending else { return }
-        let isCodePack = isCodePack(pending.filename)
+        let isCodePack = isCodeFile(pending.filename)
         let payload = pending.payload
         let filename = pending.filename
         let deliveredPackURL = pendingPack?.fileURL
