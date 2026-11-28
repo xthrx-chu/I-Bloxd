@@ -94,3 +94,10 @@ The main JavaScript bundle is Hermes bytecode rather than readable source. This 
 - Compare the existing SwiftUI shell against an Expo prototype only if maintainability or native-module requirements justify migration.
 - Verify login persistence, fullscreen, touch input, orientation changes, external links, and memory recovery.
 - Benchmark the same Bloxd game mode and device settings against Safari and the reference app.
+
+
+## Advertising and I-Bloxd's ad-filtering change
+
+The reference IPA contains Google Mobile Ads and tracking-transparency components. Those SDKs were observed in the supplied reference archive; they are **not dependencies of I-Bloxd's SwiftUI project**.
+
+I-Bloxd now installs a WebKit content rule list before the initial page request in both the Bloxd game and Bloxdhub shop views. The rules block requests to a conservative set of common third-party ad-network domains. This does not remove first-party promotions served from Bloxd/Bloxdhub domains and cannot guarantee a completely ad-free website. The filter is deliberately host-based rather than attempting to remove arbitrary page elements, which could damage the game interface.
