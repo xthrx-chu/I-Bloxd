@@ -314,7 +314,7 @@ struct OptimizedWebView: UIViewRepresentable {
       const addInstallButton = root => {
         for (const anchor of elementsMatching(root, 'a[href]')) {
           if (!isPackDownload(anchor)) continue;
-          if (anchor.dataset.ibloxdEnhanced === '1') return;
+          if (anchor.dataset.ibloxdEnhanced === '1') continue;
           anchor.dataset.ibloxdEnhanced = '1';
           const button = document.createElement('button');
           button.type = 'button';
