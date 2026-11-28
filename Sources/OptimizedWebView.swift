@@ -20,7 +20,7 @@ final class BloxdPackBridge {
 
     private var pending: PendingPack?
     private var isDelivering = false
-    private let transferChunkSize = 192 * 1024
+    private let transferChunkSize = 512 * 1024
 
     func attach(_ webView: WKWebView, isGame: Bool) {
         if isGame {
