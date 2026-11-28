@@ -8,6 +8,8 @@ enum ClientTab: Hashable {
 struct ContentView: View {
     @State private var selectedTab: ClientTab = .home
     @State private var reloadToken = UUID()
+    @State private var hasOpenedGame = false
+    @State private var hasOpenedShop = false
     @StateObject private var modLibrary = ModLibraryStore.shared
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
 
@@ -17,11 +19,11 @@ struct ContentView: View {
                 .tabItem { Label("Home", systemImage: "house.fill") }
                 .tag(ClientTab.home)
 
-            GameView(reloadToken: $reloadToken)
+            GameView(reloadToken: $reloadToken, isLoaded: hasOpenedGame)
                 .tabItem { Label("Play", systemImage: "gamecontroller.fill") }
                 .tag(ClientTab.play)
 
-            ShopView()
+            ShopView(isLoaded: hasOpenedShop)
                 .tabItem { Label("Shop", systemImage: "bag.fill") }
                 .tag(ClientTab.shop)
 
@@ -44,6 +46,8 @@ struct ContentView: View {
         }
         .onChange(of: selectedTab) { tab in
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && tab == .play
+            if tab == .play { hasOpenedGame = true }
+            if tab == .shop { hasOpenedShop = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: .ibloxdOpenGame)) { _ in
             selectedTab = .play
@@ -128,12 +132,20 @@ struct HomeView: View {
 
 struct GameView: View {
     @Binding var reloadToken: UUID
+    let isLoaded: Bool
     @State private var isImmersive = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            OptimizedWebView(url: URL(string: "https://bloxd.io/")!, reloadToken: $reloadToken)
-                .ignoresSafeArea(edges: isImmersive ? .all : [])
+            if isLoaded {
+                OptimizedWebView(url: URL(string: "https://bloxd.io/")!, reloadToken: $reloadToken)
+                    .ignoresSafeArea(edges: isImmersive ? .all : [])
+            } else {
+                Color.black.overlay {
+                    Text("Open Play to start Bloxd")
+                        .foregroundStyle(.secondary)
+                }
+            }
             Button {
                 isImmersive.toggle()
             } label: {
@@ -151,11 +163,22 @@ struct GameView: View {
 }
 
 struct ShopView: View {
+    let isLoaded: Bool
+
     var body: some View {
         NavigationView {
-            OptimizedWebView(url: URL(string: "https://bloxdhub.com/workshop")!)
-                .navigationTitle("Bloxdhub Workshop")
-                .navigationBarTitleDisplayMode(.inline)
+            Group {
+                if isLoaded {
+                    OptimizedWebView(url: URL(string: "https://bloxdhub.com/workshop")!)
+                } else {
+                    Color.black.overlay {
+                        Text("Open Shop to load the Workshop")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Bloxdhub Workshop")
+            .navigationBarTitleDisplayMode(.inline)
         }
         .navigationViewStyle(.stack)
     }
