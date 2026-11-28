@@ -83,8 +83,8 @@ final class ModLibraryStore: ObservableObject {
                     throw fileSize > 50 * 1024 * 1024 ? ModLibraryError.tooLarge : ModLibraryError.notZip
                 }
                 let handle = try FileHandle(forReadingFrom: source)
+                defer { try? handle.close() }
                 let signature = try handle.read(upToCount: 4) ?? Data()
-                try handle.close()
                 guard signature.count >= 4, signature[0] == 0x50, signature[1] == 0x4B else {
                     throw ModLibraryError.notZip
                 }
@@ -146,8 +146,8 @@ final class ModLibraryStore: ObservableObject {
             throw fileSize > 50 * 1024 * 1024 ? ModLibraryError.tooLarge : ModLibraryError.notZip
         }
         let handle = try FileHandle(forReadingFrom: temporaryURL)
+        defer { try? handle.close() }
         let signature = try handle.read(upToCount: 4) ?? Data()
-        try handle.close()
         guard signature.count >= 4, signature[0] == 0x50, signature[1] == 0x4B else {
             throw ModLibraryError.notZip
         }
