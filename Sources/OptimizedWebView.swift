@@ -178,7 +178,11 @@ final class BloxdPackBridge {
                 let chunk = try handle.read(upToCount: min(chunkSize, totalSize - offset)) ?? Data()
                 guard !chunk.isEmpty else {
                     try? handle.close()
-                    DispatchQueue.main.async { webView.evaluateJavaScript("delete window.__ibloxdPackTransfer") }
+                    DispatchQueue.main.async {
+                        Task { @MainActor in
+                            try? await webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
+                        }
+                    }
                     Task { @MainActor in
                         guard let self else { return }
                         self.isDelivering = false
@@ -214,14 +218,14 @@ final class BloxdPackBridge {
                         guard let self else { try? handle.close(); return }
                         guard self.pending?.generation == generation else {
                             try? handle.close()
-                            webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
+                            try? await webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
                             self.isDelivering = false
                             self.tryDeliverPending()
                             return
                         }
                         guard (result as? Bool) == true else {
                             try? handle.close()
-                            webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
+                            try? await webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
                             self.isDelivering = false
                             ModLibraryStore.shared.statusMessage = "The pack transfer was interrupted. The ZIP remains saved in Mods; tap Install to retry."
                             return
@@ -234,7 +238,7 @@ final class BloxdPackBridge {
                         }
                     } catch {
                         try? handle.close()
-                        webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
+                        try? await webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
                         guard let self else { return }
                         self.isDelivering = false
                         if self.pending?.generation != generation {
@@ -246,7 +250,11 @@ final class BloxdPackBridge {
                 }
             } catch {
                 try? handle.close()
-                DispatchQueue.main.async { webView.evaluateJavaScript("delete window.__ibloxdPackTransfer") }
+                DispatchQueue.main.async {
+                        Task { @MainActor in
+                            try? await webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
+                        }
+                    }
                 Task { @MainActor in
                     guard let self else { return }
                     self.isDelivering = false
@@ -321,7 +329,7 @@ final class BloxdPackBridge {
             }
         }
     }
-}}
+}
 
 @MainActor
 final class GraphicsCapabilityStore: ObservableObject {
