@@ -177,8 +177,7 @@ struct OptimizedWebView: UIViewRepresentable {
           return (url.hostname === 'media.bloxdhub.com' || url.hostname.endsWith('.bloxdhub.com')) &&
                  url.pathname.toLowerCase().endsWith('.zip');
         } catch (_) { return false; }
-      };
-      // Search only the initial document or newly-added subtrees. Re-scanning
+      };      // Search only the initial document or newly-added subtrees. Re-scanning
       // every Workshop link after every DOM mutation wastes main-thread time.
       const elementsMatching = (root, selector) => {
         const matches = [];
@@ -357,8 +356,7 @@ struct OptimizedWebView: UIViewRepresentable {
                     webView.configuration.userContentController.add(ruleList)
                 }
                 guard !context.coordinator.hasStartedInitialLoad else { return }
-                context.coordinator.hasStartedInitialLoad = true
-                let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
+                context.coordinator.hasStartedInitialLoad = true                let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
                 webView.load(request)
             }
         }
@@ -366,15 +364,23 @@ struct OptimizedWebView: UIViewRepresentable {
             ruleStore.lookUpContentRuleList(forIdentifier: Self.adRuleListIdentifier) { cachedList, lookupError in
                 if let cachedList {
                     startInitialLoad(cachedList)
-                } else {
-                    ruleStore.compileContentRuleList(
-                        forIdentifier: Self.adRuleListIdentifier,
-                        encodedContentRuleList: Self.adBlockingRules
-                    ) { compiledList, compileError in
-                        if let compileError {
-                            print("I-Bloxd ad filter unavailable: \(compileError.localizedDescription)")
-                        }
-                        startInitialLoad(compiledList)
+                    return
+                }
+
+                // Do not hold the first game launch behind rule compilation.
+                // A cache miss is common on first install; load immediately,
+                // then install the compiled blocker for subsequent navigations.
+                startInitialLoad(nil)
+                ruleStore.compileContentRuleList(
+                    forIdentifier: Self.adRuleListIdentifier,
+                    encodedContentRuleList: Self.adBlockingRules
+                ) { compiledList, compileError in
+                    if let compileError {
+                        print("I-Bloxd ad filter unavailable: \(compileError.localizedDescription)")
+                    }
+                    guard let compiledList else { return }
+                    DispatchQueue.main.async {
+                        webView.configuration.userContentController.add(compiledList)
                     }
                 }
             }
