@@ -166,7 +166,7 @@ struct OptimizedWebView: UIViewRepresentable {
             let response = navigationResponse.response
             let filename = response.suggestedFilename?.lowercased() ?? ""
             let mime = response.mimeType?.lowercased() ?? ""
-            if filename.hasSuffix(".zip") || mime == "application/zip" || mime == "application/octet-stream" {
+            if filename.hasSuffix(".zip") || mime == "application/zip" || mime == "application/x-zip-compressed" {
                 decisionHandler(.download)
             } else {
                 decisionHandler(.allow)
@@ -182,11 +182,11 @@ struct OptimizedWebView: UIViewRepresentable {
 
         func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
             do {
-                try FileManager.default.createDirectory(at: ModLibraryStore.directory, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: ModLibraryPaths.directory, withIntermediateDirectories: true)
                 let proposedName = suggestedFilename.isEmpty ? "Downloaded pack.zip" : suggestedFilename
                 let cleanName = proposedName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "\\\\", with: "-")
                 activeDownloadName = (cleanName as NSString).deletingPathExtension
-                let destination = ModLibraryStore.directory.appendingPathComponent("\(UUID().uuidString).zip")
+                let destination = ModLibraryPaths.directory.appendingPathComponent("\(UUID().uuidString).zip")
                 activeDownloadDestination = destination
                 completionHandler(destination)
             } catch {
