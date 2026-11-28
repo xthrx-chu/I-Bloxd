@@ -14,6 +14,7 @@ final class BloxdPackBridge {
     private struct PendingPack {
         let fileURL: URL
         let filename: String
+        let kind: ModKind
     }
 
     private var pendingPack: PendingPack?
@@ -61,7 +62,7 @@ final class BloxdPackBridge {
     }
 
     func queue(_ pack: ModPack) async throws {
-        pendingPack = PendingPack(fileURL: pack.fileURL, filename: pack.fileURL.lastPathComponent)
+        pendingPack = PendingPack(fileURL: pack.fileURL, filename: pack.fileURL.lastPathComponent, kind: pack.kind)
         tryDeliverPending()
     }
 
@@ -270,7 +271,23 @@ final class BloxdPackBridge {
                     const data = new DataTransfer();
                     data.items.add(file);
                     const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
-                    const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
+                    const kindLabel = (packKind || '').toLowerCase();
+                    const kindPattern = kindLabel.includes('shader') ? /shader/
+                      : kindLabel.includes('texture') ? /texture/
+                      : null;
+                    const describesInput = input => {
+                      const labels = Array.from(input.labels || []).map(label => label.textContent || '');
+                      const parts = [input.accept, input.getAttribute('aria-label'), input.getAttribute('title'), input.name, input.id, ...labels];
+                      let node = input;
+                      for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+                        parts.push(node.getAttribute?.('aria-label'), node.textContent?.slice(0, 300));
+                      }
+                      return parts.filter(Boolean).join(' ').toLowerCase();
+                    };
+                    const kindInput = kindPattern ? inputs.find(input => kindPattern.test(describesInput(input))) : null;
+                    // Prefer the matching shader/texture importer. If Bloxd exposes
+                    // only one file input, it is safe to use that as a fallback.
+                    const input = kindInput || (inputs.length === 1 ? inputs[0] : null);
                     if (!input) {
                       delete window.__ibloxdPackTransfer;
                       return 'no-file-input';
@@ -328,7 +345,7 @@ final class BloxdPackBridge {
                       return 'file-transfer-blocked';
                     }
                     """,
-                    arguments: ["transferID": transferID],
+                    arguments: ["transferID": transferID, "packKind": pack.kind.rawValue],
                     in: nil,
                     contentWorld: .page
                 )
