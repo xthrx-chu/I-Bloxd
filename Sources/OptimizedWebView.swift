@@ -14,7 +14,7 @@ final class BloxdPackBridge {
     private struct PendingPack {
         let fileURL: URL
         let filename: String
-        let codeBase64: String?
+        let codeText: String?
         let byteCount: Int
     }
 
@@ -38,30 +38,39 @@ final class BloxdPackBridge {
                 throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
             }
             let isCode = ["js", "txt"].contains(fileURL.pathExtension.lowercased())
-            let base64 = isCode ? try Data(contentsOf: fileURL, options: [.mappedIfSafe]).base64EncodedString() : nil
-            return (base64, fileSize)
+            let codeText: String?
+            if isCode {
+                let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
+                guard let text = String(data: data, encoding: .utf8) else {
+                    throw NSError(domain: "I-Bloxd", code: 2, userInfo: [NSLocalizedDescriptionKey: "This code pack is not valid UTF-8 text."])
+                }
+                codeText = text
+            } else {
+                codeText = nil
+            }
+            return (codeText, fileSize)
         }.value
-        pending = PendingPack(fileURL: fileURL, filename: fileURL.lastPathComponent, codeBase64: prepared.0, byteCount: prepared.1)
+        pending = PendingPack(fileURL: fileURL, filename: fileURL.lastPathComponent, codeText: prepared.0, byteCount: prepared.1)
         tryDeliverPending()
     }
 
     func tryDeliverPending() {
         guard let webView = gameWebView, let pack = pending, !isDelivering else { return }
         isDelivering = true
-        if let base64 = pack.codeBase64 {
-            deliverCode(base64, to: webView)
+        if let code = pack.codeText {
+            deliverCode(code, to: webView)
         } else {
             beginZIPTransfer(pack, to: webView)
         }
     }
 
-    private func deliverCode(_ base64: String, to webView: WKWebView) {
-        if let codeData = Data(base64Encoded: base64), let code = String(data: codeData, encoding: .utf8) {
-            UIPasteboard.general.string = code
-        }
+    private func deliverCode(_ code: String, to webView: WKWebView) {
+        UIPasteboard.general.string = code
+        let codeJSON = (try? JSONSerialization.data(withJSONObject: code, options: [.fragmentsAllowed]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
         let script = """
         (() => {
-          const code = new TextDecoder().decode(Uint8Array.from(atob('\(base64)'), c => c.charCodeAt(0)));
+          const code = \(codeJSON);
           const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
           const target = fields.find(el => /world.?code|code/i.test([el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' '))) ||
                          (document.querySelectorAll('textarea').length === 1 ? document.querySelector('textarea') : null);
@@ -130,6 +139,7 @@ final class BloxdPackBridge {
                 let chunk = try handle.read(upToCount: min(chunkSize, totalSize - offset)) ?? Data()
                 guard !chunk.isEmpty else {
                     try? handle.close()
+                    DispatchQueue.main.async { webView.evaluateJavaScript("delete window.__ibloxdPackTransfer") }
                     Task { @MainActor in
                         self?.isDelivering = false
                         ModLibraryStore.shared.statusMessage = "The pack file ended before the transfer completed. It remains saved in Mods."
@@ -171,6 +181,7 @@ final class BloxdPackBridge {
                 }
             } catch {
                 try? handle.close()
+                DispatchQueue.main.async { webView.evaluateJavaScript("delete window.__ibloxdPackTransfer") }
                 Task { @MainActor in
                     self?.isDelivering = false
                     ModLibraryStore.shared.statusMessage = "The pack transfer failed: \(error.localizedDescription)"
