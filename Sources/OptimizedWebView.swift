@@ -10,7 +10,17 @@ extension Notification.Name {
 final class BloxdPackBridge {
     static let shared = BloxdPackBridge()
     private weak var gameWebView: WKWebView?
-    private var pending: (base64: String, filename: String)?
+
+    private struct PendingPack {
+        let fileURL: URL
+        let filename: String
+        let codeBase64: String?
+        let byteCount: Int
+    }
+
+    private var pending: PendingPack?
+    private var isDelivering = false
+    private let transferChunkSize = 192 * 1024
 
     func attach(_ webView: WKWebView, isGame: Bool) {
         if isGame {
@@ -21,103 +31,189 @@ final class BloxdPackBridge {
 
     func queue(_ pack: ModPack) async throws {
         let fileURL = pack.fileURL
-        // File I/O and base64 expansion happen away from the main actor. The
-        // size check runs before allocation so oversized packs never spike RAM.
-        let base64 = try await Task.detached(priority: .userInitiated) {
+        let prepared = try await Task.detached(priority: .userInitiated) {
             let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
-            let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+            let fileSize = Int((attributes[.size] as? NSNumber)?.int64Value ?? 0)
             guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
                 throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
             }
-            let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
-            return data.base64EncodedString()
+            let isCode = ["js", "txt"].contains(fileURL.pathExtension.lowercased())
+            let base64 = isCode ? try Data(contentsOf: fileURL, options: [.mappedIfSafe]).base64EncodedString() : nil
+            return (base64, fileSize)
         }.value
-        pending = (base64, pack.fileURL.lastPathComponent)
+        pending = PendingPack(fileURL: fileURL, filename: fileURL.lastPathComponent, codeBase64: prepared.0, byteCount: prepared.1)
         tryDeliverPending()
     }
 
     func tryDeliverPending() {
-        guard let webView = gameWebView, let pending else { return }
-        let isCodePack = ["js", "txt"].contains((pending.filename as NSString).pathExtension.lowercased())
-        let base64 = pending.base64
-        // Encode the filename as a JavaScript string literal. Removing only
-        // apostrophes is insufficient: backslashes and line breaks can also
-        // escape the generated script.
-        let filenameJSON = (try? JSONSerialization.data(withJSONObject: pending.filename, options: [.fragmentsAllowed]))
-            .flatMap { String(data: $0, encoding: .utf8) } ?? "\"pack.zip\""
-        let script: String
-        if isCodePack {
-            guard let codeData = Data(base64Encoded: base64),
-                  let code = String(data: codeData, encoding: .utf8) else {
-                ModLibraryStore.shared.statusMessage = "This code pack is not valid UTF-8 text."
-                self.pending = nil
-                return
-            }
-            UIPasteboard.general.string = code
-            // Embed code as a JSON-escaped JS string. This avoids a second
-            // base64 decode plus atob/TextDecoder/Uint8Array allocations in
-            // WebKit when installing text-based mods.
-            let codeJSON = (try? JSONSerialization.data(withJSONObject: code, options: [.fragmentsAllowed]))
-                .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
-            script = """
-            (() => {
-              const code = \(codeJSON);
-              const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
-              const target = fields.find(el => /world.?code|code/i.test([el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' '))) ||
-                             (document.querySelectorAll('textarea').length === 1 ? document.querySelector('textarea') : null);
-              if (!target) return 'code-copied';
-              if (target.isContentEditable) target.textContent = code;
-              else {
-                const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value')?.set;
-                if (setter) setter.call(target, code); else target.value = code;
-              }
-              target.dispatchEvent(new Event('input', { bubbles: true }));
-              target.dispatchEvent(new Event('change', { bubbles: true }));
-              return 'code-inserted';
-            })();
-            """
+        guard let webView = gameWebView, let pack = pending, !isDelivering else { return }
+        isDelivering = true
+        if let base64 = pack.codeBase64 {
+            deliverCode(base64, to: webView)
         } else {
-            script = """
-            (() => {
-              const raw = atob('\(base64)');
-              const bytes = new Uint8Array(raw.length);
-              for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-              const file = new File([bytes], \(filenameJSON), { type: 'application/zip' });
-              const transfer = new DataTransfer();
-              transfer.items.add(file);
-              const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
-              const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
-              if (!input) return 'no-file-input';
-              try {
-                input.files = transfer.files;
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-                input.dispatchEvent(new Event('change', { bubbles: true }));
-                setTimeout(() => {
-                  const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
-                    .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
-                  if (apply) apply.click();
-                }, 650);
-                return 'file-sent';
-              } catch (error) {
-                return 'file-transfer-blocked';
-              }
-            })();
-            """
+            beginZIPTransfer(pack, to: webView)
         }
+    }
+
+    private func deliverCode(_ base64: String, to webView: WKWebView) {
+        if let codeData = Data(base64Encoded: base64), let code = String(data: codeData, encoding: .utf8) {
+            UIPasteboard.general.string = code
+        }
+        let script = """
+        (() => {
+          const code = new TextDecoder().decode(Uint8Array.from(atob('\(base64)'), c => c.charCodeAt(0)));
+          const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
+          const target = fields.find(el => /world.?code|code/i.test([el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' '))) ||
+                         (document.querySelectorAll('textarea').length === 1 ? document.querySelector('textarea') : null);
+          if (!target) return 'code-copied';
+          if (target.isContentEditable) target.textContent = code;
+          else {
+            const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value')?.set;
+            if (setter) setter.call(target, code); else target.value = code;
+          }
+          target.dispatchEvent(new Event('input', { bubbles: true }));
+          target.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'code-inserted';
+        })();
+        """
         webView.evaluateJavaScript(script) { [weak self] result, error in
-            guard let self else { return }
             Task { @MainActor in
-                if let result = result as? String, result == "file-sent" {
+                guard let self else { return }
+                self.isDelivering = false
+                if error == nil, let result = result as? String, result == "code-inserted" || result == "code-copied" {
+                    self.pending = nil
+                    ModLibraryStore.shared.statusMessage = result == "code-inserted"
+                        ? "The mod code was inserted into Bloxd's code field. Review it and save the world."
+                        : "The mod code was copied. Paste it into Bloxd's world-code editor."
+                } else {
+                    ModLibraryStore.shared.statusMessage = "Bloxd could not accept the code automatically. The item remains saved in Mods."
+                }
+            }
+        }
+    }
+
+    private func beginZIPTransfer(_ pack: PendingPack, to webView: WKWebView) {
+        let filenameJSON = (try? JSONSerialization.data(withJSONObject: pack.filename, options: [.fragmentsAllowed]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "\"pack.zip\""
+        let startScript = """
+        (() => {
+          window.__ibloxdPackTransfer = {
+            bytes: new Uint8Array(\(pack.byteCount)),
+            filename: \(filenameJSON)
+          };
+          return true;
+        })();
+        """
+        webView.evaluateJavaScript(startScript) { [weak self] _, error in
+            Task { @MainActor in
+                guard let self else { return }
+                guard error == nil else {
+                    self.isDelivering = false
+                    ModLibraryStore.shared.statusMessage = "Could not prepare the pack transfer. The ZIP remains saved in Mods."
+                    return
+                }
+                do {
+                    let handle = try FileHandle(forReadingFrom: pack.fileURL)
+                    self.readAndSendNextChunk(handle, offset: 0, totalSize: pack.byteCount, webView: webView)
+                } catch {
+                    self.isDelivering = false
+                    ModLibraryStore.shared.statusMessage = "Could not read the saved pack: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func readAndSendNextChunk(_ handle: FileHandle, offset: Int, totalSize: Int, webView: WKWebView) {
+        let chunkSize = transferChunkSize
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let chunk = try handle.read(upToCount: min(chunkSize, totalSize - offset)) ?? Data()
+                guard !chunk.isEmpty else {
+                    try? handle.close()
+                    Task { @MainActor in
+                        self?.isDelivering = false
+                        ModLibraryStore.shared.statusMessage = "The pack file ended before the transfer completed. It remains saved in Mods."
+                    }
+                    return
+                }
+                let base64 = chunk.base64EncodedString()
+                let nextOffset = offset + chunk.count
+                let chunkScript = """
+                (() => {
+                  const transfer = window.__ibloxdPackTransfer;
+                  if (!transfer) return false;
+                  const raw = atob('\(base64)');
+                  const bytes = new Uint8Array(raw.length);
+                  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+                  transfer.bytes.set(bytes, \(offset));
+                  return true;
+                })();
+                """
+                DispatchQueue.main.async {
+                    webView.evaluateJavaScript(chunkScript) { [weak self] result, error in
+                        Task { @MainActor in
+                            guard let self else { try? handle.close(); return }
+                            guard error == nil, (result as? Bool) == true else {
+                                try? handle.close()
+                                self.isDelivering = false
+                                ModLibraryStore.shared.statusMessage = "The pack transfer was interrupted. The ZIP remains saved in Mods; tap Install to retry."
+                                return
+                            }
+                            if nextOffset >= totalSize {
+                                try? handle.close()
+                                self.finishZIPTransfer(webView)
+                            } else {
+                                self.readAndSendNextChunk(handle, offset: nextOffset, totalSize: totalSize, webView: webView)
+                            }
+                        }
+                    }
+                }
+            } catch {
+                try? handle.close()
+                Task { @MainActor in
+                    self?.isDelivering = false
+                    ModLibraryStore.shared.statusMessage = "The pack transfer failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func finishZIPTransfer(_ webView: WKWebView) {
+        let script = """
+        (() => {
+          const transfer = window.__ibloxdPackTransfer;
+          if (!transfer) return 'transfer-missing';
+          const file = new File([transfer.bytes], transfer.filename, { type: 'application/zip' });
+          const data = new DataTransfer();
+          data.items.add(file);
+          const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
+          const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
+          if (!input) return 'no-file-input';
+          try {
+            input.files = data.files;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            delete window.__ibloxdPackTransfer;
+            setTimeout(() => {
+              const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
+                .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
+              if (apply) apply.click();
+            }, 650);
+            return 'file-sent';
+          } catch (_) {
+            return 'file-transfer-blocked';
+          }
+        })();
+        """
+        webView.evaluateJavaScript(script) { [weak self] result, error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isDelivering = false
+                if error == nil, let result = result as? String, result == "file-sent" {
                     self.pending = nil
                     ModLibraryStore.shared.statusMessage = "The pack was sent to Bloxd. If the game shows an Apply button, check that it completed."
-                } else if let result = result as? String, result == "code-inserted" {
-                    self.pending = nil
-                    ModLibraryStore.shared.statusMessage = "The mod code was inserted into Bloxd's code field. Review it and save the world."
-                } else if let result = result as? String, result == "code-copied" {
-                    self.pending = nil
-                    ModLibraryStore.shared.statusMessage = "The mod code was copied. Paste it into Bloxd's world-code editor."
                 } else if let result = result as? String, result == "no-file-input" {
-                    ModLibraryStore.shared.statusMessage = "Open Bloxd's pack importer first, then tap Install again. The ZIP is still saved in Mods."
+                    ModLibraryStore.shared.statusMessage = "Open Bloxd's Shader Pack or Texture Pack importer, then tap Install again. The ZIP is still saved in Mods."
                 } else {
                     ModLibraryStore.shared.statusMessage = "Bloxd did not accept the automatic file handoff. Open its own file picker to install this ZIP."
                 }
