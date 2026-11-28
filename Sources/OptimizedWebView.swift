@@ -10,7 +10,7 @@ extension Notification.Name {
 final class BloxdPackBridge {
     static let shared = BloxdPackBridge()
     private weak var gameWebView: WKWebView?
-    private var pending: (data: Data, filename: String)?
+    private var pending: (base64: String, filename: String)?
 
     func attach(_ webView: WKWebView, isGame: Bool) {
         if isGame {
@@ -19,28 +19,31 @@ final class BloxdPackBridge {
         }
     }
 
-    func queue(_ pack: ModPack) throws {
-        // Check the on-disk size before allocating the file into memory. This
-        // prevents a large archive from briefly exhausting the app's memory
-        // just to reject it at the 8 MB WebKit handoff limit.
-        let attributes = try FileManager.default.attributesOfItem(atPath: pack.fileURL.path)
-        let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-        guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
-            throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
-        }
-        let data = try Data(contentsOf: pack.fileURL, options: [.mappedIfSafe])
-        pending = (data, pack.fileURL.lastPathComponent)
+    func queue(_ pack: ModPack) async throws {
+        let fileURL = pack.fileURL
+        // File I/O and base64 expansion happen away from the main actor. The
+        // size check runs before allocation so oversized packs never spike RAM.
+        let base64 = try await Task.detached(priority: .userInitiated) {
+            let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+            let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+            guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
+                throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
+            }
+            let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
+            return data.base64EncodedString()
+        }.value
+        pending = (base64, pack.fileURL.lastPathComponent)
         tryDeliverPending()
     }
 
     func tryDeliverPending() {
         guard let webView = gameWebView, let pending else { return }
         let isCodePack = ["js", "txt"].contains((pending.filename as NSString).pathExtension.lowercased())
-        let base64 = pending.data.base64EncodedString()
+        let base64 = pending.base64
         let safeName = pending.filename.replacingOccurrences(of: "'", with: "")
         let script: String
         if isCodePack {
-            if let code = String(data: pending.data, encoding: .utf8) {
+            if let codeData = Data(base64Encoded: pending.base64), let code = String(data: codeData, encoding: .utf8) {
                 UIPasteboard.general.string = code
             }
             script = """
@@ -381,7 +384,7 @@ struct OptimizedWebView: UIViewRepresentable {
                     } else {
                         return
                     }
-                    try BloxdPackBridge.shared.queue(pack)
+                    try await BloxdPackBridge.shared.queue(pack)
                     NotificationCenter.default.post(name: .ibloxdOpenGame, object: nil)
                 } catch {
                     ModLibraryStore.shared.statusMessage = error.localizedDescription
