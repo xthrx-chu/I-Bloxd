@@ -216,6 +216,9 @@ struct OptimizedWebView: UIViewRepresentable {
           const compressedTextureFormats = gl
             ? (gl.getSupportedExtensions() || []).filter(name => /compressed_texture/i.test(name))
             : [];
+          // This is a detached diagnostic canvas, not the game's renderer.
+          // Explicitly release its temporary WebGL context after reading caps.
+          gl?.getExtension('WEBGL_lose_context')?.loseContext();
           if (!navigator.gpu) {
             window.webkit.messageHandlers.bloxdGraphics.postMessage({
               webgpu: false,
