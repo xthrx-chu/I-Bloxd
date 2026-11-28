@@ -232,11 +232,13 @@ struct ModsView: View {
                                     Spacer()
                                     if ["zip", "js", "txt"].contains(pack.fileURL.pathExtension.lowercased()) {
                                         Button {
-                                            do {
-                                                try BloxdPackBridge.shared.queue(pack)
-                                                selectedTab = .play
-                                            } catch {
-                                                errorMessage = error.localizedDescription
+                                            Task {
+                                                do {
+                                                    try await BloxdPackBridge.shared.queue(pack)
+                                                    selectedTab = .play
+                                                } catch {
+                                                    errorMessage = error.localizedDescription
+                                                }
                                             }
                                         } label: {
                                             Label("Install", systemImage: "arrow.down.to.line")
