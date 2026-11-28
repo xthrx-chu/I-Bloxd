@@ -136,6 +136,7 @@ final class BloxdPackBridge {
                     self.tryDeliverPending()
                 } else {
                     ModLibraryStore.shared.statusMessage = "Bloxd could not accept the code automatically. The item remains saved in Mods."
+                    if self.pendingPack?.fileURL != fileURL { self.tryDeliverPending() }
                 }
             }
         }
@@ -164,8 +165,7 @@ final class BloxdPackBridge {
             Task { @MainActor in
                 guard let self, self.activeTransferID == transferID else { return }
                 guard error == nil else {
-                    self.activeTransferID = nil
-                    self.isDeliveringPack = false
+                    self.clearTransfer(transferID, webView: webView)
                     ModLibraryStore.shared.statusMessage = "Could not prepare the pack transfer. The ZIP remains saved in Mods."
                     return
                 }
@@ -292,6 +292,7 @@ final class BloxdPackBridge {
                     ModLibraryStore.shared.statusMessage = "Open Bloxd's Shader Pack or Texture Pack importer, then tap Install again. The ZIP is still saved in Mods."
                 } else {
                     ModLibraryStore.shared.statusMessage = "Bloxd did not accept the automatic file handoff. Open its own file picker to install this ZIP."
+                    if self.pendingPack?.fileURL != completedFileURL { self.tryDeliverPending() }
                 }
             }
         }
@@ -304,9 +305,14 @@ final class BloxdPackBridge {
         if (window.__ibloxdPackTransfer?.id === \(idJSON)) delete window.__ibloxdPackTransfer;
         """)
         if activeTransferID == transferID {
+            let failedFileURL = activeTransferFileURL
             activeTransferID = nil
             activeTransferFileURL = nil
             isDeliveringPack = false
+            // Drop only the failed item. If a newer pack was queued while this
+            // transfer was active, immediately continue with that newer item.
+            if pendingPack?.fileURL == failedFileURL { pendingPack = nil }
+            tryDeliverPending()
         }
     }
 }
