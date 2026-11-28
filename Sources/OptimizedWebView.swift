@@ -133,7 +133,11 @@ final class BloxdPackBridge {
                 }
                 guard error == nil else {
                     self.isDelivering = false
-                    ModLibraryStore.shared.statusMessage = "Could not prepare the pack transfer. The ZIP remains saved in Mods."
+                    if self.pending?.generation != pack.generation {
+                        self.tryDeliverPending()
+                    } else {
+                        ModLibraryStore.shared.statusMessage = "Could not prepare the pack transfer. The ZIP remains saved in Mods."
+                    }
                     return
                 }
                 do {
@@ -141,7 +145,11 @@ final class BloxdPackBridge {
                     self.readAndSendNextChunk(handle, offset: 0, totalSize: pack.byteCount, webView: webView, generation: pack.generation)
                 } catch {
                     self.isDelivering = false
-                    ModLibraryStore.shared.statusMessage = "Could not read the saved pack: \(error.localizedDescription)"
+                    if self.pending?.generation != pack.generation {
+                        self.tryDeliverPending()
+                    } else {
+                        ModLibraryStore.shared.statusMessage = "Could not read the saved pack: \(error.localizedDescription)"
+                    }
                 }
             }
         }
