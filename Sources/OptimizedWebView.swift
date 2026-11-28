@@ -90,6 +90,7 @@ final class BloxdPackBridge {
         let isCodePack = ["js", "txt"].contains((pending.filename as NSString).pathExtension.lowercased())
         let payload = pending.payload
         let filename = pending.filename
+        let deliveredPackURL = pendingPack?.fileURL
         let script: String
 
         if isCodePack {
@@ -153,6 +154,9 @@ final class BloxdPackBridge {
                     in: nil,
                     contentWorld: .page
                 )
+                // Ignore a stale completion if a newer pack was queued while
+                // WebKit was still processing this transfer.
+                guard self.pendingPack?.fileURL == deliveredPackURL else { return }
                 if let result = result as? String, result == "file-sent" {
                     self.pending = nil
                     self.pendingPack = nil
@@ -173,6 +177,7 @@ final class BloxdPackBridge {
                     ModLibraryStore.shared.statusMessage = "Bloxd did not accept the automatic file handoff. Open its own file picker to install this ZIP."
                 }
             } catch {
+                guard self.pendingPack?.fileURL == deliveredPackURL else { return }
                 ModLibraryStore.shared.statusMessage = "Bloxd could not receive this pack. Open its own file picker to install it. (\(error.localizedDescription))"
             }
         }
