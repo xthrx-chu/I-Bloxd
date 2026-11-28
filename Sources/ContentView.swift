@@ -102,7 +102,7 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Built for Apple devices", systemImage: "speedometer")
                             .font(.headline)
-                        Text("Persistent website data, hardware-accelerated WebKit rendering, and a focused full-screen play view.")
+                        Text("Persistent website data, hardware-accelerated WebKit rendering, reduced browser chrome, and a focused full-screen play view.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
