@@ -89,8 +89,9 @@ final class ModLibraryStore: ObservableObject {
                     throw ModLibraryError.notZip
                 }
 
-                let ext = source.pathExtension.isEmpty ? "zip" : source.pathExtension
-                let filename = "\(UUID().uuidString).\(ext)"
+                // Normalize validated ZIP containers to .zip so Bloxd's
+                // importer recognizes them regardless of the original filename.
+                let filename = "\(UUID().uuidString).zip"
                 let destination = directory.appendingPathComponent(filename)
                 try FileManager.default.copyItem(at: source, to: destination)
                 copiedFiles.append(destination)
