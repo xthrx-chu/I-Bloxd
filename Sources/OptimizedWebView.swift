@@ -42,6 +42,9 @@ final class BloxdPackBridge {
             activeTransferID = nil
             activeTransferFileURL = nil
             isDeliveringPack = false
+            // A code mod queued behind this ZIP can proceed without the
+            // importer, even though the ZIP transfer was just cancelled.
+            tryDeliverPending()
         }
     }
 
