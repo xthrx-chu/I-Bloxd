@@ -74,7 +74,7 @@ struct OptimizedWebView: UIViewRepresentable {
         // so ad-network resources are filtered from the initial navigation.
         WKContentRuleListStore.default()?.compileContentRuleList(
             forIdentifier: Self.adRuleListIdentifier,
-            encodedContent: Self.adBlockingRules
+            encodedContentRuleList: Self.adBlockingRules
         ) { ruleList, error in
             if let ruleList {
                 webView.configuration.userContentController.add(ruleList)
