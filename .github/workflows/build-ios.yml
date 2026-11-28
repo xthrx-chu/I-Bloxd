@@ -11,11 +11,7 @@ on:
       - ".github/workflows/build-ios.yml"
 
 permissions:
-  contents: read
-
-concurrency:
-  group: ibloxd-ios-${{ github.ref }}
-  cancel-in-progress: true
+  contents: write
 
 jobs:
   build:
@@ -47,10 +43,24 @@ jobs:
           cp -R "$APP_PATH" build/Payload/
           cd build
           /usr/bin/zip -qry I-Bloxd-unsigned.ipa Payload
-      - name: Upload IPA
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: I-Bloxd-unsigned-IPA
           path: build/I-Bloxd-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: I-Bloxd build #${{ github.run_number }}
+          body: |
+            Automated unsigned iOS build.
+
+            - Commit: ${{ github.sha }}
+            - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          files: build/I-Bloxd-unsigned.ipa
+          draft: false
+          prerelease: true
+          make_latest: false
