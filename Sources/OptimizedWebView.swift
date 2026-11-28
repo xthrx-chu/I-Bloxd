@@ -302,8 +302,11 @@ struct OptimizedWebView: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         BloxdPackBridge.shared.attach(webView, isGame: url.host?.lowercased() == "bloxd.io" || url.host?.lowercased().hasSuffix(".bloxd.io") == true)
         webView.uiDelegate = context.coordinator
-        webView.isOpaque = false
+        // The app uses an opaque black canvas; avoid an unnecessary transparent
+        // WebKit compositing layer over the game and Workshop surfaces.
+        webView.isOpaque = true
         webView.backgroundColor = .black
+        webView.scrollView.isOpaque = true
         webView.scrollView.backgroundColor = .black
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.bounces = false
