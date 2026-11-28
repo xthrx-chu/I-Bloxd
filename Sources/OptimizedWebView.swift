@@ -845,7 +845,9 @@ struct OptimizedWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isRecoveringFromTerminatedContentProcess = false
             if isGameWebView {
-                BloxdPackBridge.shared.setGamePageReady(true)
+                let host = webView.url?.host?.lowercased() ?? ""
+                let isBloxdPage = host == "bloxd.io" || host.hasSuffix(".bloxd.io")
+                BloxdPackBridge.shared.setGamePageReady(isBloxdPage)
             }
 
             // Graphics capabilities are reported by the origin-scoped user script
