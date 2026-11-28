@@ -9,7 +9,7 @@ struct ContentView: View {
     @State private var selectedTab: ClientTab = .home
     @State private var reloadToken = UUID()
     @State private var hasOpenedGame = false
-    @StateObject private var modLibrary = ModLibraryStore.shared
+    @State private var modLibrary: ModLibraryStore? = nil
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
 
     var body: some View {
@@ -26,9 +26,18 @@ struct ContentView: View {
                 .tabItem { Label("Shop", systemImage: "bag.fill") }
                 .tag(ClientTab.shop)
 
-            ModsView(store: modLibrary, selectedTab: $selectedTab)
-                .tabItem { Label("Mods", systemImage: "puzzlepiece.extension") }
-                .tag(ClientTab.mods)
+            Group {
+                if let store = modLibrary {
+                    ModsView(store: store, selectedTab: $selectedTab)
+                } else {
+                    Color.black.overlay {
+                        Text("Open Mods to load your library")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .tabItem { Label("Mods", systemImage: "puzzlepiece.extension") }
+            .tag(ClientTab.mods)
 
             SettingsView(reloadToken: $reloadToken)
                 .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
@@ -46,6 +55,11 @@ struct ContentView: View {
         .onChange(of: selectedTab) { tab in
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && tab == .play
             if tab == .play { hasOpenedGame = true }
+            if tab == .mods && modLibrary == nil {
+                // Defer the library index read until the user opens Mods.
+                // Workshop download flows can still initialize the shared store on demand.
+                modLibrary = ModLibraryStore.shared
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .ibloxdOpenGame)) { _ in
             selectedTab = .play
