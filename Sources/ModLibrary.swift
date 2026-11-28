@@ -168,6 +168,7 @@ final class ModLibraryStore: ObservableObject {
     func saveCodePack(name: String, code: String, sourceURL: String? = nil) throws -> ModPack {
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ModLibraryError.emptyCode }
+        guard trimmed.utf8.count <= 8 * 1024 * 1024 else { throw ModLibraryError.codeTooLarge }
         try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         let filename = "\(UUID().uuidString).js"
         let destination = Self.directory.appendingPathComponent(filename)
@@ -237,13 +238,14 @@ final class ModLibraryStore: ObservableObject {
 }
 
 enum ModLibraryError: LocalizedError {
-    case invalidURL, notZip, emptyCode, tooLarge, badResponse(Int)
+    case invalidURL, notZip, emptyCode, tooLarge, codeTooLarge, badResponse(Int)
     var errorDescription: String? {
         switch self {
         case .invalidURL: return "Use a direct HTTPS ZIP download link from bloxdhub.com."
         case .notZip: return "That link did not return a ZIP pack."
         case .emptyCode: return "Bloxdhub did not provide any mod code to save."
         case .tooLarge: return "The download is larger than the 50 MB library limit."
+        case .codeTooLarge: return "Code mods are limited to 8 MB for in-app installation."
         case .badResponse(let code): return "The download failed (HTTP \(code))."
         }
     }
