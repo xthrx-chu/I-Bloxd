@@ -130,25 +130,35 @@ struct OptimizedWebView: UIViewRepresentable {
     private static let bloxdhubInstallScript = """
     (() => {
       if (location.hostname === 'bloxd.io' || location.hostname.endsWith('.bloxd.io')) {
-        var hasFileInput = false;
-        let retryTimer = null;
-        const retryWhenImporterOpens = () => {
-          // The game mutates its DOM frequently. Debounce importer checks so
-          // gameplay updates do not trigger a query on every animation frame.
-          if (retryTimer !== null) return;
-          retryTimer = setTimeout(() => {
-            retryTimer = null;
-            const found = document.querySelector('input[type="file"]:not(:disabled)');
-            if (found && !hasFileInput) {
-              hasFileInput = true;
-              window.webkit.messageHandlers.bloxdPackRetry.postMessage('retry');
-            } else if (!found) {
-              hasFileInput = false;
-            }
-          }, 200);
+        // Inspect mutation records rather than repeatedly querying the entire
+        // game DOM on a timer while gameplay is active.
+        const selector = 'input[type="file"]:not(:disabled)';
+        let importerPresent = Boolean(document.querySelector(selector));
+        const announceImporter = () => {
+          window.webkit.messageHandlers.bloxdPackRetry.postMessage('retry');
         };
-        retryWhenImporterOpens();
-        new MutationObserver(retryWhenImporterOpens).observe(document.documentElement, { childList: true, subtree: true });
+        if (importerPresent) announceImporter();
+        const containsImporter = node => {
+          if (!node || node.nodeType !== 1) return false;
+          return Boolean(node.matches?.(selector) || node.querySelector?.(selector));
+        };
+        new MutationObserver(records => {
+          let importerRemoved = false;
+          let importerAdded = false;
+          for (const record of records) {
+            for (const node of record.removedNodes) {
+              if (containsImporter(node)) importerRemoved = true;
+            }
+            for (const node of record.addedNodes) {
+              if (containsImporter(node)) importerAdded = true;
+            }
+          }
+          if (importerRemoved) importerPresent = false;
+          if (importerAdded && !importerPresent) {
+            importerPresent = true;
+            announceImporter();
+          }
+        }).observe(document.documentElement, { childList: true, subtree: true });
         return;
       }
       if (!(location.hostname === 'bloxdhub.com' || location.hostname.endsWith('.bloxdhub.com'))) return;
