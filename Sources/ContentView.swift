@@ -188,7 +188,6 @@ struct SettingsView: View {
     @Binding var reloadToken: UUID
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
     @State private var availableMemory = ProcessMemoryDiagnostics.availableMemoryDescription
-    @StateObject private var graphicsCapabilities = GraphicsCapabilityStore.shared
     @StateObject private var graphicsDiagnostics = GraphicsCapabilityStore.shared
 
     var body: some View {
@@ -230,32 +229,6 @@ struct SettingsView: View {
                     Label(graphicsDiagnostics.webGLStatus, systemImage: "viewfinder")
                     Label(graphicsDiagnostics.textureFormatsStatus, systemImage: "square.3.layers.3d")
                     Text("Shader packs that use WebGPU need the API to be exposed by this WKWebView and the Bloxd New WebGPU Renderer enabled. Texture compression support varies by device and renderer. These readings are capability checks, not a guarantee that every pack is compatible.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Section("Graphics compatibility") {
-                    HStack {
-                        Label("WebGPU shaders", systemImage: "sparkles")
-                        Spacer()
-                        Text(graphicsCapabilities.webGPUStatus)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Label("WebGL 2 renderer", systemImage: "cube.transparent")
-                        Spacer()
-                        Text(graphicsCapabilities.webGLStatus)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    VStack(alignment: .leading, spacing: 5) {
-                        Label("Compressed texture formats", systemImage: "photo.stack")
-                        Text(graphicsCapabilities.textureFormatsStatus)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                    Text("These values report APIs exposed by this iOS WebKit session. WebGPU shader packs will not work when WebGPU is unavailable; supported texture formats depend on the device and renderer.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
