@@ -1,28 +1,34 @@
 import SwiftUI
 import WebKit
 
+extension Notification.Name {
+    static let ibloxdOpenGame = Notification.Name("io.xthrx.ibloxd.openGame")
+}
+
 @MainActor
 final class BloxdPackBridge {
     static let shared = BloxdPackBridge()
-    private weak var webView: WKWebView?
+    private weak var gameWebView: WKWebView?
     private var pending: (data: Data, filename: String)?
 
-    func attach(_ webView: WKWebView) {
-        self.webView = webView
-        tryDeliverPending()
+    func attach(_ webView: WKWebView, isGame: Bool) {
+        if isGame {
+            gameWebView = webView
+            tryDeliverPending()
+        }
     }
 
     func queue(_ pack: ModPack) throws {
         let data = try Data(contentsOf: pack.fileURL)
         guard data.count <= 8 * 1024 * 1024 else {
-            throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This ZIP is larger than the 8 MB in-app transfer limit. Open it from Bloxd's own file chooser instead."])
+            throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This ZIP is larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import it."])
         }
         pending = (data, pack.fileURL.lastPathComponent)
         tryDeliverPending()
     }
 
     func tryDeliverPending() {
-        guard let webView, let pending else { return }
+        guard let webView = gameWebView, let pending else { return }
         let base64 = pending.data.base64EncodedString()
         let safeName = pending.filename.replacingOccurrences(of: "'", with: "")
         let script = """
@@ -40,6 +46,11 @@ final class BloxdPackBridge {
             input.files = transfer.files;
             input.dispatchEvent(new Event('input', { bubbles: true }));
             input.dispatchEvent(new Event('change', { bubbles: true }));
+            setTimeout(() => {
+              const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
+                .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
+              if (apply) apply.click();
+            }, 650);
             return 'file-sent';
           } catch (error) {
             return 'file-transfer-blocked';
@@ -48,8 +59,15 @@ final class BloxdPackBridge {
         """
         webView.evaluateJavaScript(script) { [weak self] result, error in
             guard let self else { return }
-            if let result = result as? String, result == "file-sent" {
-                self.pending = nil
+            Task { @MainActor in
+                if let result = result as? String, result == "file-sent" {
+                    self.pending = nil
+                    ModLibraryStore.shared.statusMessage = "The pack was sent to Bloxd. If the game shows an Apply button, check that it completed."
+                } else if let result = result as? String, result == "no-file-input" {
+                    ModLibraryStore.shared.statusMessage = "Open Bloxd's pack importer first, then tap Install again. The ZIP is still saved in Mods."
+                } else {
+                    ModLibraryStore.shared.statusMessage = "Bloxd did not accept the automatic file handoff. Open its own file picker to install this ZIP."
+                }
             }
         }
     }
@@ -63,6 +81,42 @@ struct OptimizedWebView: UIViewRepresentable {
     var reloadToken: Binding<UUID>? = nil
 
     private static let adRuleListIdentifier = "io.xthrx.ibloxd.third-party-ad-filter.v1"
+
+    private static let bloxdhubInstallScript = """
+    (() => {
+      if (!/^(?:[a-z0-9-]+\\.)*bloxdhub\\.com$/i.test(location.hostname)) return;
+      const installSelector = 'a[href*="media.bloxdhub.com/workshop-files/"][href$=".zip"], a[href*="/workshop-files/"][href*=".zip"]';
+      const addInstallButton = () => {
+        document.querySelectorAll(installSelector).forEach(anchor => {
+          if (anchor.dataset.ibloxdEnhanced === '1') return;
+          anchor.dataset.ibloxdEnhanced = '1';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = 'Download & Install';
+          button.setAttribute('aria-label', 'Download and install with I-Bloxd');
+          button.style.cssText = 'margin-left:10px;padding:11px 16px;border:0;border-radius:10px;background:#06b6d4;color:#001018;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 2px 10px #0003;';
+          button.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            const title = document.querySelector('h1')?.textContent?.trim() || 'Bloxdhub pack';
+            const text = document.body.innerText.toLowerCase();
+            const kind = text.includes('shader pack') ? 'Shader Pack' : (text.includes('texture pack') ? 'Texture Pack' : (text.includes('schematic') ? 'Other' : 'Mod'));
+            button.disabled = true;
+            button.textContent = 'Installing…';
+            window.webkit.messageHandlers.bloxdPackInstall.postMessage({
+              url: anchor.href,
+              name: title,
+              kind
+            });
+            setTimeout(() => { button.disabled = false; button.textContent = 'Download & Install'; }, 5000);
+          });
+          anchor.insertAdjacentElement('afterend', button);
+        });
+      };
+      addInstallButton();
+      new MutationObserver(addInstallButton).observe(document.documentElement, { childList: true, subtree: true });
+    })();
+    """
 
     private static let adBlockingRules = """
     [
@@ -110,9 +164,12 @@ struct OptimizedWebView: UIViewRepresentable {
         preferences.allowsContentJavaScript = true
         configuration.defaultWebpagePreferences = preferences
 
+        configuration.userContentController.add(context.coordinator, name: "bloxdPackInstall")
+        configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
-        BloxdPackBridge.shared.attach(webView)
+        BloxdPackBridge.shared.attach(webView, isGame: url.host?.lowercased() == "bloxd.io" || url.host?.lowercased().hasSuffix(".bloxd.io") == true)
         webView.uiDelegate = context.coordinator
         webView.isOpaque = false
         webView.backgroundColor = .black
@@ -153,9 +210,26 @@ struct OptimizedWebView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
         var lastReloadToken: UUID?
         var hasStartedInitialLoad = false
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.name == "bloxdPackInstall",
+                  let body = message.body as? [String: Any],
+                  let rawURL = body["url"] as? String,
+                  let name = body["name"] as? String else { return }
+            let kind = ModKind(rawValue: body["kind"] as? String ?? "") ?? .other
+            Task { @MainActor in
+                do {
+                    let pack = try await ModLibraryStore.shared.download(from: rawURL, name: name, kind: kind)
+                    try BloxdPackBridge.shared.queue(pack)
+                    NotificationCenter.default.post(name: .ibloxdOpenGame, object: nil)
+                } catch {
+                    ModLibraryStore.shared.statusMessage = error.localizedDescription
+                }
+            }
+        }
 
         private var activeDownloadDestination: URL?
         private var activeDownloadSource: URL?
