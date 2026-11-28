@@ -1,0 +1,253 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum ModKind: String, CaseIterable, Codable, Identifiable {
+    case shader = "Shader Pack"
+    case texture = "Texture Pack"
+    case mod = "Mod"
+    case other = "Other"
+
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .shader: return "sparkles"
+        case .texture: return "square.grid.3x3.fill"
+        case .mod: return "puzzlepiece.extension"
+        case .other: return "archivebox"
+        }
+    }
+}
+
+struct ModPack: Identifiable, Codable, Equatable {
+    var id: UUID
+    var name: String
+    var kind: ModKind
+    var filename: String
+    var dateAdded: Date
+    var sourceURL: String?
+
+    var fileURL: URL {
+        ModLibraryStore.directory.appendingPathComponent(filename)
+    }
+}
+
+@MainActor
+final class ModLibraryStore: ObservableObject {
+    static let shared = ModLibraryStore()
+    static let directory: URL = {
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Mods", isDirectory: true)
+    }()
+
+    @Published private(set) var packs: [ModPack] = []
+    @Published var statusMessage: String?
+
+    private var indexURL: URL { Self.directory.appendingPathComponent("library.json") }
+
+    private init() {
+        try? FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+        loadIndex()
+    }
+
+    func importFiles(_ urls: [URL], kind: ModKind) throws {
+        try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+        for source in urls {
+            let hasAccess = source.startAccessingSecurityScopedResource()
+            defer { if hasAccess { source.stopAccessingSecurityScopedResource() } }
+            let ext = source.pathExtension.isEmpty ? "zip" : source.pathExtension
+            let filename = "\(UUID().uuidString).\(ext)"
+            let destination = Self.directory.appendingPathComponent(filename)
+            try FileManager.default.copyItem(at: source, to: destination)
+            let pack = ModPack(id: UUID(), name: source.deletingPathExtension().lastPathComponent,
+                               kind: kind, filename: filename, dateAdded: Date(), sourceURL: nil)
+            packs.insert(pack, at: 0)
+        }
+        try saveIndex()
+    }
+
+    func download(from rawURL: String, name: String, kind: ModKind) async throws {
+        guard let url = URL(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              host == "bloxdhub.com" || host.hasSuffix(".bloxdhub.com") else {
+            throw ModLibraryError.invalidURL
+        }
+        let (temporaryURL, response) = try await URLSession.shared.download(from: url)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw ModLibraryError.badResponse(http.statusCode)
+        }
+        guard response.mimeType == "application/zip" || response.mimeType == "application/octet-stream" ||
+              url.pathExtension.lowercased() == "zip" else {
+            throw ModLibraryError.notZip
+        }
+        let filename = "\(UUID().uuidString).zip"
+        let destination = Self.directory.appendingPathComponent(filename)
+        try FileManager.default.moveItem(at: temporaryURL, to: destination)
+        let pack = ModPack(id: UUID(), name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Downloaded pack" : name,
+                           kind: kind, filename: filename, dateAdded: Date(), sourceURL: url.absoluteString)
+        packs.insert(pack, at: 0)
+        try saveIndex()
+    }
+
+    func delete(_ pack: ModPack) {
+        try? FileManager.default.removeItem(at: pack.fileURL)
+        packs.removeAll { $0.id == pack.id }
+        try? saveIndex()
+    }
+
+    private func loadIndex() {
+        guard let data = try? Data(contentsOf: indexURL),
+              let decoded = try? JSONDecoder().decode([ModPack].self, from: data) else { return }
+        packs = decoded.filter { FileManager.default.fileExists(atPath: $0.fileURL.path) }
+    }
+
+    private func saveIndex() throws {
+        let data = try JSONEncoder().encode(packs)
+        try data.write(to: indexURL, options: .atomic)
+    }
+}
+
+enum ModLibraryError: LocalizedError {
+    case invalidURL, notZip, badResponse(Int)
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL: return "Use a direct HTTPS ZIP download link from bloxdhub.com."
+        case .notZip: return "That link did not return a ZIP pack."
+        case .badResponse(let code): return "The download failed (HTTP \(code))."
+        }
+    }
+}
+
+struct ModsView: View {
+    @ObservedObject var store: ModLibraryStore
+    @Binding var selectedTab: ClientTab
+    @State private var showImporter = false
+    @State private var showDownloadPrompt = false
+    @State private var downloadURL = ""
+    @State private var downloadName = ""
+    @State private var selectedKind: ModKind = .shader
+    @State private var isDownloading = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if store.packs.isEmpty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "puzzlepiece.extension")
+                            .font(.system(size: 44))
+                            .foregroundStyle(.secondary)
+                        Text("No downloaded content yet").font(.headline)
+                        Text("Download a pack from Bloxdhub or import a ZIP from Files. Your library stays on this device.")
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                            .padding(.horizontal, 28)
+                        actionButtons
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        Section {
+                            actionButtons
+                                .listRowBackground(Color.clear)
+                        }
+                        Section("Downloaded content · \(store.packs.count)") {
+                            ForEach(store.packs) { pack in
+                                HStack(spacing: 12) {
+                                    Image(systemName: pack.kind.symbol)
+                                        .font(.title2)
+                                        .frame(width: 38, height: 38)
+                                        .background(Color.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(pack.name).font(.headline)
+                                        Text("\(pack.kind.rawValue) · \(pack.fileURL.pathExtension.uppercased())")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        Text(pack.dateAdded, style: .date)
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    Spacer()
+                                    ShareLink(item: pack.fileURL) {
+                                        Image(systemName: "square.and.arrow.up")
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                                .padding(.vertical, 4)
+                                .swipeActions {
+                                    Button(role: .destructive) { store.delete(pack) } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Mods")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button("Import ZIP from Files", systemImage: "folder") { showImporter = true }
+                        Button("Download from URL", systemImage: "arrow.down.circle") { showDownloadPrompt = true }
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                }
+            }
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.zip, .archive], allowsMultipleSelection: true) { result in
+                do {
+                    try store.importFiles(try result.get(), kind: selectedKind)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+            .alert("Download Bloxdhub pack", isPresented: $showDownloadPrompt) {
+                TextField("Pack name", text: $downloadName)
+                TextField("Direct ZIP URL", text: $downloadURL)
+                Button("Download") { startDownload() }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("Paste the direct HTTPS .zip download address from a Bloxdhub Workshop item.")
+            }
+            .alert("Mods", isPresented: Binding(get: { errorMessage != nil || store.statusMessage != nil }, set: { if !$0 { errorMessage = nil; store.statusMessage = nil } })) {
+                Button("OK", role: .cancel) { errorMessage = nil; store.statusMessage = nil }
+            } message: {
+                Text(errorMessage ?? store.statusMessage ?? "")
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private var actionButtons: some View {
+        VStack(spacing: 10) {
+            Button { showImporter = true } label: {
+                Label("Import from Files", systemImage: "folder.badge.plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            Button { showDownloadPrompt = true } label: {
+                Label("Download from Bloxdhub URL", systemImage: "arrow.down.circle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(isDownloading)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func startDownload() {
+        isDownloading = true
+        Task {
+            do {
+                try await store.download(from: downloadURL, name: downloadName, kind: selectedKind)
+                downloadURL = ""
+                downloadName = ""
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isDownloading = false
+        }
+    }
+}
