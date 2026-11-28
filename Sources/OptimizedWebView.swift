@@ -246,7 +246,15 @@ final class BloxdPackBridge {
                     """
                     const transfer = window.__ibloxdPackTransfer;
                     if (!transfer || transfer.id !== transferID) return 'transfer-missing';
+                    if (window.__ibloxdPackImporterOpen !== true) {
+                      delete window.__ibloxdPackTransfer;
+                      return 'no-file-input';
+                    }
                     const file = new File([transfer.bytes], transfer.filename, { type: 'application/zip' });
+                    // File takes its own immutable byte sequence; release the
+                    // large staging buffer before the importer processes it.
+                    transfer.bytes = null;
+                    delete window.__ibloxdPackTransfer;
                     const data = new DataTransfer();
                     data.items.add(file);
                     const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
@@ -259,9 +267,6 @@ final class BloxdPackBridge {
                       input.files = data.files;
                       input.dispatchEvent(new Event('input', { bubbles: true }));
                       input.dispatchEvent(new Event('change', { bubbles: true }));
-                      // Release the full-size transfer buffer as soon as the
-                      // File has been handed to the input.
-                      delete window.__ibloxdPackTransfer;
                       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                       if (!input.isConnected || window.__ibloxdPackImporterOpen !== true) return 'no-file-input';
 
