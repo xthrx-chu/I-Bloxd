@@ -15,6 +15,7 @@ final class BloxdPackBridge {
     private var isDeliveringPack = false
     private var importerReady = false
     private var activeTransferID: String?
+    private var activeTransferFileURL: URL?
     private let transferChunkSize = 512 * 1024
 
     func setImporterReady(_ ready: Bool) {
@@ -34,6 +35,7 @@ final class BloxdPackBridge {
             """)
         }
         activeTransferID = nil
+        activeTransferFileURL = nil
         isDeliveringPack = false
     }
 
@@ -73,7 +75,11 @@ final class BloxdPackBridge {
                 }.value
 
                 self.isPreparingPack = false
-                guard self.pendingPack?.fileURL == pack.fileURL, self.importerReady else { return }
+                guard self.importerReady else { return }
+                guard self.pendingPack?.fileURL == pack.fileURL else {
+                    self.tryDeliverPending()
+                    return
+                }
                 if let code = prepared.0 {
                     self.deliverCode(code, to: webView)
                 } else {
@@ -126,6 +132,7 @@ final class BloxdPackBridge {
     private func beginZIPTransfer(_ pack: (fileURL: URL, filename: String), byteCount: Int, to webView: WKWebView) {
         let transferID = UUID().uuidString
         activeTransferID = transferID
+        activeTransferFileURL = pack.fileURL
         isDeliveringPack = true
         let filenameJSON = (try? JSONSerialization.data(withJSONObject: pack.filename, options: [.fragmentsAllowed]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "\"pack.zip\""
@@ -262,9 +269,12 @@ final class BloxdPackBridge {
                 guard let self, self.activeTransferID == transferID else { return }
                 self.activeTransferID = nil
                 self.isDeliveringPack = false
+                let completedFileURL = self.activeTransferFileURL
+                self.activeTransferFileURL = nil
                 if error == nil, let result = result as? String, result == "file-sent" {
-                    self.pendingPack = nil
+                    if self.pendingPack?.fileURL == completedFileURL { self.pendingPack = nil }
                     ModLibraryStore.shared.statusMessage = "The pack was sent to Bloxd. If the game shows an Apply button, check that it completed."
+                    self.tryDeliverPending()
                 } else if let result = result as? String, result == "no-file-input" {
                     self.importerReady = false
                     ModLibraryStore.shared.statusMessage = "Open Bloxd's Shader Pack or Texture Pack importer, then tap Install again. The ZIP is still saved in Mods."
@@ -283,6 +293,7 @@ final class BloxdPackBridge {
         """)
         if activeTransferID == transferID {
             activeTransferID = nil
+            activeTransferFileURL = nil
             isDeliveringPack = false
         }
     }
