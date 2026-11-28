@@ -34,7 +34,7 @@ struct ModPack: Identifiable, Codable, Equatable {
     var sourceURL: String?
 
     var fileURL: URL {
-        ModLibraryStore.directory.appendingPathComponent(filename)
+        ModLibraryPaths.directory.appendingPathComponent(filename)
     }
 }
 
