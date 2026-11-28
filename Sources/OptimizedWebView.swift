@@ -194,9 +194,12 @@ final class GraphicsCapabilityStore: ObservableObject {
                 : "WebGPU API unavailable"
         }
         webGLStatus = hasWebGL2 ? "WebGL 2 available" : "WebGL 2 unavailable"
-        textureFormatsStatus = formats.isEmpty
+        let formatSummary = formats.isEmpty
             ? "No compressed texture formats reported"
-            : formats.joined(separator: ", ")
+            : formats.joined(separator: ", ").uppercased()
+        let maxTextureDimension = report["maxTextureDimension2D"] as? Int
+        let textureLimit = maxTextureDimension.map { " · max 2D texture: \($0) px" } ?? ""
+        textureFormatsStatus = formatSummary + textureLimit
     }
 }
 
@@ -241,7 +244,8 @@ struct OptimizedWebView: UIViewRepresentable {
               webgpu: true,
               adapterAvailable: Boolean(adapter),
               webgl2: Boolean(gl),
-              compressedTextureFormats: [...compressedTextureFormats, ...adapterFeatures]
+              compressedTextureFormats: [...compressedTextureFormats, ...adapterFeatures],
+              maxTextureDimension2D: adapter?.limits?.maxTextureDimension2D ?? null
             });
           } catch (_) {
             window.webkit.messageHandlers.bloxdGraphics.postMessage({
