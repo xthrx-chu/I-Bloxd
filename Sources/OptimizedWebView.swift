@@ -14,7 +14,7 @@ final class BloxdPackBridge {
     // by roughly one third, so retaining it during tab switches needlessly
     // increases the app's resident memory footprint.
     private var pendingPack: (fileURL: URL, filename: String)?
-    private var pending: (base64: String, filename: String)?
+    private var pending: (payload: String, filename: String)?
     private var isPreparingPack = false
 
     func attach(_ webView: WKWebView, isGame: Bool) {
@@ -41,11 +41,14 @@ final class BloxdPackBridge {
             // attached, and perform both off the main thread.
             Task {
                 do {
-                    let base64 = try await Task.detached(priority: .userInitiated) {
+                    let payload = try await Task.detached(priority: .userInitiated) {
                         let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
                         let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
                         guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
                             throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
+                        }
+                        if ["js", "txt"].contains(fileURL.pathExtension.lowercased()) {
+                            return try String(contentsOf: fileURL, encoding: .utf8)
                         }
                         let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
                         return data.base64EncodedString()
@@ -55,7 +58,7 @@ final class BloxdPackBridge {
                         self.tryDeliverPending()
                         return
                     }
-                    self.pending = (base64, filename)
+                    self.pending = (payload, filename)
                     self.pendingPack = nil
                 } catch {
                     ModLibraryStore.shared.statusMessage = error.localizedDescription
@@ -68,7 +71,7 @@ final class BloxdPackBridge {
         }
         guard let pending else { return }
         let isCodePack = ["js", "txt"].contains((pending.filename as NSString).pathExtension.lowercased())
-        let base64 = pending.base64
+        let payload = pending.payload
         // Encode the filename as a JavaScript string literal. Removing only
         // apostrophes is insufficient: backslashes and line breaks can also
         // escape the generated script.
@@ -76,12 +79,7 @@ final class BloxdPackBridge {
             .flatMap { String(data: $0, encoding: .utf8) } ?? "\"pack.zip\""
         let script: String
         if isCodePack {
-            guard let codeData = Data(base64Encoded: base64),
-                  let code = String(data: codeData, encoding: .utf8) else {
-                ModLibraryStore.shared.statusMessage = "This code pack is not valid UTF-8 text."
-                self.pending = nil
-                return
-            }
+            let code = payload
             UIPasteboard.general.string = code
             // Embed code as a JSON-escaped JS string. This avoids a second
             // base64 decode plus atob/TextDecoder/Uint8Array allocations in
@@ -108,7 +106,7 @@ final class BloxdPackBridge {
         } else {
             script = """
             (() => {
-              const raw = atob('\(base64)');
+              const raw = atob('\(payload)');
               const bytes = new Uint8Array(raw.length);
               for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
               const file = new File([bytes], \(filenameJSON), { type: 'application/zip' });
