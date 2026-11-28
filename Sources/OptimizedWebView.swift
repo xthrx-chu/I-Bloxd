@@ -312,7 +312,8 @@ struct OptimizedWebView: UIViewRepresentable {
         return matches;
       };
       const addInstallButton = root => {
-        elementsMatching(root, 'a[href]').filter(isPackDownload).forEach(anchor => {
+        for (const anchor of elementsMatching(root, 'a[href]')) {
+          if (!isPackDownload(anchor)) continue;
           if (anchor.dataset.ibloxdEnhanced === '1') return;
           anchor.dataset.ibloxdEnhanced = '1';
           const button = document.createElement('button');
@@ -337,7 +338,7 @@ struct OptimizedWebView: UIViewRepresentable {
             setTimeout(() => { button.disabled = false; button.textContent = 'Download & Install'; }, 5000);
           });
           anchor.insertAdjacentElement('afterend', button);
-        });
+        }
       };
       const addCodeInstallButton = root => {
         const heading = elementsMatching(root, 'h2,h3,h4,button,[role="button"]')
