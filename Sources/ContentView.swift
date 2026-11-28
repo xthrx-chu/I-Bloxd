@@ -2,12 +2,13 @@ import SwiftUI
 import UIKit
 
 enum ClientTab: Hashable {
-    case home, play, shop, settings
+    case home, play, shop, mods, settings
 }
 
 struct ContentView: View {
     @State private var selectedTab: ClientTab = .home
     @State private var reloadToken = UUID()
+    @StateObject private var modLibrary = ModLibraryStore.shared
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
 
     var body: some View {
@@ -23,6 +24,10 @@ struct ContentView: View {
             ShopView()
                 .tabItem { Label("Shop", systemImage: "bag.fill") }
                 .tag(ClientTab.shop)
+
+            ModsView(store: modLibrary, selectedTab: $selectedTab)
+                .tabItem { Label("Mods", systemImage: "puzzlepiece.extension") }
+                .tag(ClientTab.mods)
 
             SettingsView(reloadToken: $reloadToken)
                 .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
@@ -70,7 +75,7 @@ struct HomeView: View {
                             Image(systemName: "bag.fill").font(.largeTitle)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Bloxdhub Shop").font(.headline)
-                                Text("Browse the community shop and resources").font(.subheadline).foregroundStyle(.secondary)
+                                Text("Browse community mods, shaders and textures").font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary)
@@ -78,6 +83,16 @@ struct HomeView: View {
                         .padding(18)
                         .background(Color.white.opacity(0.07))
                         .clipShape(RoundedRectangle(cornerRadius: 18))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button { selectedTab = .mods } label: {
+                        Label("Manage downloaded packs", systemImage: "puzzlepiece.extension")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(18)
+                            .background(Color.white.opacity(0.07))
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
                     }
                     .buttonStyle(.plain)
 
@@ -125,8 +140,8 @@ struct GameView: View {
 struct ShopView: View {
     var body: some View {
         NavigationView {
-            OptimizedWebView(url: URL(string: "https://bloxdhub.com/")!)
-                .navigationTitle("Bloxdhub Shop")
+            OptimizedWebView(url: URL(string: "https://bloxdhub.com/workshop")!)
+                .navigationTitle("Bloxdhub Workshop")
                 .navigationBarTitleDisplayMode(.inline)
         }
         .navigationViewStyle(.stack)
@@ -162,7 +177,7 @@ struct SettingsView: View {
                 }
                 Section("Links") {
                     Link("Bloxd.io", destination: URL(string: "https://bloxd.io/")!)
-                    Link("Bloxdhub", destination: URL(string: "https://bloxdhub.com/")!)
+                    Link("Bloxdhub Workshop", destination: URL(string: "https://bloxdhub.com/workshop")!)
                 }
                 Section {
                     Text("I-Bloxd is an unofficial community client and is not affiliated with Bloxd LTD.")
