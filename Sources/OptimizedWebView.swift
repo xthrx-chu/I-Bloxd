@@ -317,10 +317,10 @@ struct OptimizedWebView: UIViewRepresentable {
         // so ad-network resources are filtered from the initial navigation.
         let ruleStore = WKContentRuleListStore.default()
         let startInitialLoad: (WKContentRuleList?) -> Void = { ruleList in
-            if let ruleList {
-                webView.configuration.userContentController.add(ruleList)
-            }
             DispatchQueue.main.async {
+                if let ruleList {
+                    webView.configuration.userContentController.add(ruleList)
+                }
                 guard !context.coordinator.hasStartedInitialLoad else { return }
                 context.coordinator.hasStartedInitialLoad = true
                 let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
