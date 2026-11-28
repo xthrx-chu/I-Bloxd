@@ -89,12 +89,12 @@ final class ModLibraryStore: ObservableObject {
         try saveIndex()
     }
 
-    func registerDownloadedFile(at fileURL: URL, sourceURL: URL?) {
+    func registerDownloadedFile(at fileURL: URL, sourceURL: URL?, name: String, kind: ModKind) {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         let pack = ModPack(
             id: UUID(),
-            name: fileURL.deletingPathExtension().lastPathComponent,
-            kind: .other,
+            name: name,
+            kind: kind,
             filename: fileURL.lastPathComponent,
             dateAdded: Date(),
             sourceURL: sourceURL?.absoluteString
@@ -157,6 +157,7 @@ struct ModsView: View {
                             .foregroundStyle(.secondary)
                             .font(.subheadline)
                             .padding(.horizontal, 28)
+                        kindPicker
                         actionButtons
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
