@@ -69,7 +69,7 @@ final class BloxdPackBridge {
                     let attributes = try FileManager.default.attributesOfItem(atPath: pack.fileURL.path)
                     let fileSize = Int((attributes[.size] as? NSNumber)?.int64Value ?? 0)
                     guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
-                        throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
+                        throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's pack importer, then choose Files > On My iPad > I-Bloxd > Mods to import larger packs."])
                     }
                     let code: String?
                     if ["js", "txt"].contains((pack.filename as NSString).pathExtension.lowercased()) {
