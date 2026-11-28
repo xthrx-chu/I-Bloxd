@@ -271,11 +271,22 @@ final class BloxdPackBridge {
                       if (!input.isConnected || window.__ibloxdPackImporterOpen !== true) return 'no-file-input';
 
                       const importerRoot = input.closest('form,[role="dialog"],dialog') || input.parentElement || document;
-                      const findApply = () => Array.from(importerRoot.querySelectorAll('button,[role="button"]'))
-                        .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
+                      const importerStillOpen = () => input.isConnected && window.__ibloxdPackImporterOpen === true;
+                      const findApply = () => importerStillOpen()
+                        ? Array.from(importerRoot.querySelectorAll('button,[role="button"]'))
+                            .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled)
+                        : null;
                       await new Promise(resolve => {
                         let finished = false;
+                        let observer;
                         let timeout;
+                        const stop = () => {
+                          if (finished) return;
+                          finished = true;
+                          observer.disconnect();
+                          clearTimeout(timeout);
+                          resolve();
+                        };
                         const finish = button => {
                           if (finished || !button) return;
                           finished = true;
@@ -284,21 +295,21 @@ final class BloxdPackBridge {
                           button.click();
                           resolve();
                         };
-                        const observer = new MutationObserver(() => finish(findApply()));
+                        observer = new MutationObserver(() => {
+                          if (!importerStillOpen()) { stop(); return; }
+                          finish(findApply());
+                        });
                         observer.observe(importerRoot, {
                           childList: true,
                           subtree: true,
                           attributes: true,
                           attributeFilter: ['disabled']
                         });
-                        timeout = setTimeout(() => {
-                          if (finished) return;
-                          finished = true;
-                          observer.disconnect();
-                          resolve();
-                        }, 5000);
-                        finish(findApply());
+                        timeout = setTimeout(stop, 5000);
+                        if (!importerStillOpen()) stop();
+                        else finish(findApply());
                       });
+                      if (!importerStillOpen()) return 'no-file-input';
                       return 'file-sent';
                     } catch (_) {
                       delete window.__ibloxdPackTransfer;
@@ -339,9 +350,11 @@ final class BloxdPackBridge {
     private func clearTransfer(_ transferID: String, webView: WKWebView) {
         let idJSON = (try? JSONSerialization.data(withJSONObject: transferID, options: [.fragmentsAllowed]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
-        webView.evaluateJavaScript("""
-        if (window.__ibloxdPackTransfer?.id === \(idJSON)) delete window.__ibloxdPackTransfer;
-        """)
+        Task { @MainActor in
+            _ = try? await webView.evaluateJavaScript("""
+            if (window.__ibloxdPackTransfer?.id === \(idJSON)) delete window.__ibloxdPackTransfer;
+            """)
+        }
         if activeTransferID == transferID {
             activeTransferID = nil
             activeTransferFileURL = nil
