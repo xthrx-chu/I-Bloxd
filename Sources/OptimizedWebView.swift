@@ -67,11 +67,15 @@ final class BloxdPackBridge {
     }
 
     func tryDeliverPending() {
-        guard let webView = gameWebView, let pack = pending, importerReady, !isDelivering else { return }
+        guard let webView = gameWebView, let pack = pending, !isDelivering else { return }
         isDelivering = true
         if let code = pack.codeText {
             deliverCode(code, to: webView, generation: pack.generation)
         } else {
+            guard importerReady else {
+                isDelivering = false
+                return
+            }
             beginZIPTransfer(pack, to: webView)
         }
     }
