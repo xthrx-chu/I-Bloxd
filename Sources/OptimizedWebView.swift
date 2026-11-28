@@ -168,32 +168,19 @@ final class GraphicsCapabilityStore: ObservableObject {
 
         webGPUStatus = hasWebGPU ? "WebGPU API exposed; checking adapter" : "WebGPU API not exposed"
         webGLStatus = hasWebGL2 ? "WebGL 2 available" : "WebGL 2 unavailable"
-        textureFormatsStatus = formats.isEmpty ? "No compressed texture extensions detected" : formats.joined(separator: ", ")
+        textureFormatsStatus = formats.isEmpty
+            ? "No compressed texture extensions detected"
+            : formats.joined(separator: ", ")
+
+        if let adapterAvailable = values["adapterAvailable"] as? Bool {
+            updateWebGPUAdapter(adapterAvailable)
+        }
     }
 
     func updateWebGPUAdapter(_ available: Bool) {
-        webGPUStatus = available ? "WebGPU adapter available" : "WebGPU API exposed, but no adapter is available"
-    }
-}
-
-@MainActor
-final class GraphicsCapabilityStore: ObservableObject {
-    static let shared = GraphicsCapabilityStore()
-    @Published private(set) var status = "Waiting for Bloxd to report graphics support"
-    @Published private(set) var details = "Open Play while connected to the internet to check WebGPU."
-
-    func update(_ report: [String: Any]) {
-        let available = report["available"] as? Bool ?? false
-        if available {
-            let dimension = report["maxTextureDimension2D"] as? Int ?? 0
-            let formats = report["compression"] as? [String] ?? []
-            let names = formats.map { $0.replacingOccurrences(of: "texture-compression-", with: "").uppercased() }
-            status = "WebGPU adapter available"
-            details = "Maximum 2D texture dimension: \(dimension). Compressed texture formats: \(names.isEmpty ? "none reported" : names.joined(separator: ", "))."
-        } else {
-            status = "WebGPU unavailable"
-            details = report["reason"] as? String ?? "No adapter was returned by WebKit."
-        }
+        webGPUStatus = available
+            ? "WebGPU adapter available"
+            : "WebGPU API exposed, but no adapter is available"
     }
 }
 
@@ -416,8 +403,7 @@ struct OptimizedWebView: UIViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "bloxdPackInstall")
         configuration.userContentController.add(context.coordinator, name: "bloxdPackRetry")
         configuration.userContentController.add(context.coordinator, name: "bloxdGraphicsProbe")
-        configuration.userContentController.add(context.coordinator, name: "bloxdGraphics")
-        configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+                configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
@@ -503,7 +489,7 @@ struct OptimizedWebView: UIViewRepresentable {
                 Task { @MainActor in BloxdPackBridge.shared.tryDeliverPending() }
                 return
             }
-            if message.name == "bloxdGraphics" {
+            if message.name == "bloxdGraphicsProbe" {
                 guard host == "bloxd.io" || host.hasSuffix(".bloxd.io"),
                       let report = message.body as? [String: Any] else { return }
                 Task { @MainActor in GraphicsCapabilityStore.shared.update(report) }
