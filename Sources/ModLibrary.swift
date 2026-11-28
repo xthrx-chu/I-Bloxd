@@ -89,6 +89,20 @@ final class ModLibraryStore: ObservableObject {
         try saveIndex()
     }
 
+    func registerDownloadedFile(at fileURL: URL, sourceURL: URL?) {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let pack = ModPack(
+            id: UUID(),
+            name: fileURL.deletingPathExtension().lastPathComponent,
+            kind: .other,
+            filename: fileURL.lastPathComponent,
+            dateAdded: Date(),
+            sourceURL: sourceURL?.absoluteString
+        )
+        packs.insert(pack, at: 0)
+        try? saveIndex()
+    }
+
     func delete(_ pack: ModPack) {
         try? FileManager.default.removeItem(at: pack.fileURL)
         packs.removeAll { $0.id == pack.id }
