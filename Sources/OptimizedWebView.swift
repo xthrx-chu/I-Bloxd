@@ -506,7 +506,7 @@ struct OptimizedWebView: UIViewRepresentable {
             activeDownloadDestination = nil
             activeDownloadSource = nil
             Task { @MainActor in
-                await ModLibraryStore.shared.registerDownloadedFile(at: destination, sourceURL: source, name: name, kind: kind)
+                ModLibraryStore.shared.registerDownloadedFile(at: destination, sourceURL: source, name: name, kind: kind)
             }
         }
 
@@ -557,25 +557,3 @@ struct OptimizedWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             print("I-Bloxd navigation failed: \(error.localizedDescription)")
         }
-
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            print("I-Bloxd load failed: \(error.localizedDescription)")
-        }
-
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            guard navigationAction.targetFrame == nil, let targetURL = navigationAction.request.url else { return nil }
-            if ["https", "http"].contains(targetURL.scheme?.lowercased() ?? "") {
-                webView.load(URLRequest(url: targetURL))
-            }
-            return nil
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let scheme = navigationAction.request.url?.scheme?.lowercased() else {
-                decisionHandler(.cancel)
-                return
-            }
-            decisionHandler(["https", "http"].contains(scheme) ? .allow : .cancel)
-        }
-    }
-}
