@@ -252,7 +252,14 @@ struct OptimizedWebView: UIViewRepresentable {
             });
           }
         };
-        reportGraphics();
+        // Defer capability probing until the browser is idle so the
+        // temporary WebGL context and adapter query do not compete with the
+        // game's initial renderer and texture startup work.
+        const scheduleGraphicsProbe = window.requestIdleCallback
+          ? callback => window.requestIdleCallback(callback, { timeout: 5000 })
+          : callback => window.setTimeout(callback, 1500);
+        scheduleGraphicsProbe(() => { void reportGraphics(); });
+
         // Avoid a subtree-wide MutationObserver on the live game canvas.
         // Bloxd updates its DOM frequently during play; checking only after a
         // user click keeps pack-import detection off the animation hot path.
