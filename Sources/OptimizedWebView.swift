@@ -665,6 +665,9 @@ struct OptimizedWebView: UIViewRepresentable {
 
         func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
             print("I-Bloxd Workshop download failed: \(error.localizedDescription)")
+            if let partialDestination = activeDownloadDestination {
+                try? FileManager.default.removeItem(at: partialDestination)
+            }
             activeDownloadDestination = nil
             activeDownloadSource = nil
         }
