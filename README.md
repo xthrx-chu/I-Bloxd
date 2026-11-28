@@ -9,7 +9,8 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 - Automatic capture of ZIP downloads started from the Workshop into the local Mods library
 - Import ZIP packs from the iOS Files app
 - Local library with pack type, date, delete, and send-to-game actions
-- Best-effort ZIP handoff to Bloxd's file input
+- Per-pack Install button that attempts to hand ZIP files to Bloxd's pack importer
+- Injected Download & Install button beside direct Bloxdhub Workshop ZIP download links
 - Automatic cookie cleanup on every app launch (website sign-ins may need to be repeated; local storage and cached assets are preserved)
 - WKWebView configuration tuned for touch gameplay and platform GPU acceleration
 - Session reload and keep-screen-awake controls
@@ -19,7 +20,9 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 
 The Mods tab stores downloaded ZIP files in the app's Documents/Mods directory and keeps a small JSON library index. When a ZIP download is initiated from the embedded Bloxdhub Workshop, the WebKit download delegate saves it into this library. You can also import ZIPs through the Files picker or paste a direct HTTPS ZIP URL from Bloxdhub.
 
-The arrow action beside a ZIP attempts to hand the archive to a file input in the Bloxd game page. For shader packs, first open Bloxd Settings → Shader Pack so its ZIP input exists, then send the pack from the Mods tab. Bloxd still controls validation and the final Apply action; the handoff is experimental and may not work if Bloxd changes its page structure or WebKit blocks programmatic file assignment. The in-app handoff currently limits files to 8 MB; larger ZIPs can be selected through Bloxd's own file picker.
+Every saved ZIP has an Install button. It transfers the archive to a matching file input in the Bloxd game page and attempts to press an enabled Apply button. If Bloxd's importer is not open, open the relevant Shader Pack or Texture Pack import panel first and tap Install again. Bloxd still controls validation and application. The handoff is experimental: it may fail if Bloxd changes its UI or WebKit blocks programmatic file assignment. The in-app transfer is limited to 8 MB; larger ZIPs must be imported using Bloxd's own file picker.
+
+On Bloxdhub Workshop item detail pages, I-Bloxd injects a Download & Install button next to direct ZIP download links. Tapping it downloads the ZIP from Bloxdhub's media host into the local library, queues it for installation, and switches to the game. This is an app-side enhancement; it does not change Bloxdhub's website for other visitors. The button appears on pages exposing a direct .zip link.
 
 **Shader compatibility:** Bloxd shader packs require the New WebGPU Renderer and a device/browser that exposes WebGPU to the game. Bloxdhub's guide currently recommends a recent desktop Chrome or Edge; WebGPU availability in iOS WKWebView is not guaranteed. Some game modes also disable shader packs. Texture packs and other mods may use different import flows, so the generic ZIP handoff is not a promise that every Workshop item can be applied automatically.
 
