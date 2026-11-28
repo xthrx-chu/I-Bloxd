@@ -35,3 +35,10 @@ The game remains Bloxd's own web game. I-Bloxd does not copy or reimplement Blox
 ## Disclaimer
 
 I-Bloxd is an independent, unofficial client. It is not affiliated with, endorsed by, or sponsored by Bloxd LTD. Bloxd.io and Bloxdhub are third-party services, and their terms, login systems, content, and availability apply.
+
+
+## Ad filtering
+
+I-Bloxd does not integrate an advertising SDK. Its embedded game and shop WebViews also install a conservative WebKit content rule list that blocks requests to a set of common third-party advertising networks (including DoubleClick, Google Syndication, Adnxs, Taboola and Outbrain).
+
+This is best-effort filtering, not a guarantee that every advert disappears. First-party promotions or ad content served from Bloxd/Bloxdhub domains may still be displayed. The filter is intentionally limited to known ad-network hosts to reduce the risk of breaking game functionality.
