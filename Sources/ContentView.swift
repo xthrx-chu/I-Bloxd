@@ -34,8 +34,17 @@ struct ContentView: View {
                 .tag(ClientTab.settings)
         }
         .tint(.cyan)
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepScreenAwake }
-        .onChange(of: keepScreenAwake) { value in UIApplication.shared.isIdleTimerDisabled = value }
+        // Keep the display awake only during gameplay. Leaving this enabled
+        // on Home, Shop, Mods, or Settings needlessly drains battery.
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && selectedTab == .play
+        }
+        .onChange(of: keepScreenAwake) { value in
+            UIApplication.shared.isIdleTimerDisabled = value && selectedTab == .play
+        }
+        .onChange(of: selectedTab) { tab in
+            UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && tab == .play
+        }
         .onReceive(NotificationCenter.default.publisher(for: .ibloxdOpenGame)) { _ in
             selectedTab = .play
         }
