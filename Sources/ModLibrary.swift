@@ -161,8 +161,27 @@ final class ModLibraryStore: ObservableObject {
         return pack
     }
 
-    func registerDownloadedFile(at fileURL: URL, sourceURL: URL?, name: String, kind: ModKind) {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+    func registerDownloadedFile(at fileURL: URL, sourceURL: URL?, name: String, kind: ModKind) async {
+        // WKDownload writes directly to disk, but its completion path must apply
+        // the same archive limits as Files and URLSession imports.
+        let isValidArchive = await Task.detached(priority: .utility) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+                  let fileSize = (attributes[.size] as? NSNumber)?.int64Value,
+                  fileSize > 0, fileSize <= 50 * 1024 * 1024,
+                  let handle = try? FileHandle(forReadingFrom: fileURL) else {
+                return false
+            }
+            defer { try? handle.close() }
+            let signature = (try? handle.read(upToCount: 4)) ?? Data()
+            return signature.count >= 4 && signature[0] == 0x50 && signature[1] == 0x4B
+        }.value
+
+        guard isValidArchive else {
+            try? FileManager.default.removeItem(at: fileURL)
+            statusMessage = "The downloaded file was not a valid ZIP pack or exceeded the 50 MB limit."
+            return
+        }
+
         let pack = ModPack(
             id: UUID(),
             name: name,
