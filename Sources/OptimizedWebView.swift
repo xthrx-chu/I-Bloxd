@@ -21,6 +21,7 @@ final class BloxdPackBridge {
 
     private var pending: PendingPack?
     private var queueGeneration: UInt64 = 0
+    private var importerReady = false
     private var isDelivering = false
     private let transferChunkSize = 256 * 1024
 
@@ -29,6 +30,11 @@ final class BloxdPackBridge {
             gameWebView = webView
             tryDeliverPending()
         }
+    }
+
+    func setImporterReady(_ ready: Bool) {
+        importerReady = ready
+        if ready { tryDeliverPending() }
     }
 
     func queue(_ pack: ModPack) async throws {
@@ -61,7 +67,7 @@ final class BloxdPackBridge {
     }
 
     func tryDeliverPending() {
-        guard let webView = gameWebView, let pack = pending, !isDelivering else { return }
+        guard let webView = gameWebView, let pack = pending, importerReady, !isDelivering else { return }
         isDelivering = true
         if let code = pack.codeText {
             deliverCode(code, to: webView, generation: pack.generation)
@@ -647,7 +653,8 @@ struct OptimizedWebView: UIViewRepresentable {
             let host = message.frameInfo.securityOrigin.host.lowercased()
             if message.name == "bloxdPackRetry" {
                 guard host == "bloxd.io" || host.hasSuffix(".bloxd.io") else { return }
-                Task { @MainActor in BloxdPackBridge.shared.tryDeliverPending() }
+                let isOpen = (message.body as? String) == "open"
+                Task { @MainActor in BloxdPackBridge.shared.setImporterReady(isOpen) }
                 return
             }
 
