@@ -155,6 +155,7 @@ final class BloxdPackBridge {
                             guard let self else { try? handle.close(); return }
                             guard error == nil, (result as? Bool) == true else {
                                 try? handle.close()
+                                webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
                                 self.isDelivering = false
                                 ModLibraryStore.shared.statusMessage = "The pack transfer was interrupted. The ZIP remains saved in Mods; tap Install to retry."
                                 return
@@ -188,7 +189,10 @@ final class BloxdPackBridge {
           data.items.add(file);
           const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
           const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
-          if (!input) return 'no-file-input';
+          if (!input) {
+            delete window.__ibloxdPackTransfer;
+            return 'no-file-input';
+          }
           try {
             input.files = data.files;
             input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -201,6 +205,7 @@ final class BloxdPackBridge {
             }, 650);
             return 'file-sent';
           } catch (_) {
+            delete window.__ibloxdPackTransfer;
             return 'file-transfer-blocked';
           }
         })();
