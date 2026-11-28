@@ -50,7 +50,11 @@ final class BloxdPackBridge {
                         let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
                         return data.base64EncodedString()
                     }.value
-                    guard self.pendingPack?.fileURL == fileURL else { return }
+                    guard self.pendingPack?.fileURL == fileURL else {
+                        self.isPreparingPack = false
+                        self.tryDeliverPending()
+                        return
+                    }
                     self.pending = (base64, filename)
                     self.pendingPack = nil
                 } catch {
