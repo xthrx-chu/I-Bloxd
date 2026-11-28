@@ -31,14 +31,11 @@ final class BloxdPackBridge {
 
     func setImporterReady(_ ready: Bool) {
         importerReady = ready
-        guard !ready else {
+        if ready {
             tryDeliverPending()
-            return
-        }
-
-        // Code mods can be inserted without the ZIP importer. Cancel only an
-        // active archive transfer, and retain its source file for a later retry.
-        if let transferID = activeTransferID, let webView = gameWebView {
+        } else if let transferID = activeTransferID, let webView = gameWebView {
+            // Code mods do not use the ZIP importer. Only archive transfers
+            // are cancelled when the user closes the pack panel.
             clearTransfer(transferID, webView: webView)
         }
     }
