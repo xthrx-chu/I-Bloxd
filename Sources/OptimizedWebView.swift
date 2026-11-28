@@ -113,6 +113,7 @@ struct OptimizedWebView: UIViewRepresentable {
     var reloadToken: Binding<UUID>? = nil
 
     private static let adRuleListIdentifier = "io.xthrx.ibloxd.third-party-ad-filter.v1"
+    private static let sharedProcessPool = WKProcessPool()
 
     private static let bloxdhubInstallScript = """
     (() => {
@@ -215,12 +216,18 @@ struct OptimizedWebView: UIViewRepresentable {
         });
         heading.insertAdjacentElement('afterend', button);
       };
-      addInstallButton();
-      addCodeInstallButton();
-      new MutationObserver(() => {
-        addInstallButton();
-        addCodeInstallButton();
-      }).observe(document.documentElement, { childList: true, subtree: true });
+      let enhancementScheduled = false;
+      const scheduleEnhancements = () => {
+        if (enhancementScheduled) return;
+        enhancementScheduled = true;
+        requestAnimationFrame(() => {
+          enhancementScheduled = false;
+          addInstallButton();
+          addCodeInstallButton();
+        });
+      };
+      scheduleEnhancements();
+      new MutationObserver(scheduleEnhancements).observe(document.documentElement, { childList: true, subtree: true });
     })();
     """
 
@@ -264,6 +271,7 @@ struct OptimizedWebView: UIViewRepresentable {
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.websiteDataStore = .default()
+        configuration.processPool = Self.sharedProcessPool
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
 
         let preferences = WKWebpagePreferences()
@@ -291,20 +299,37 @@ struct OptimizedWebView: UIViewRepresentable {
 
         // Compile and install the content rules before the first page request,
         // so ad-network resources are filtered from the initial navigation.
-        WKContentRuleListStore.default()?.compileContentRuleList(
-            forIdentifier: Self.adRuleListIdentifier,
-            encodedContentRuleList: Self.adBlockingRules
-        ) { ruleList, error in
+        let ruleStore = WKContentRuleListStore.default()
+        let startInitialLoad: (WKContentRuleList?) -> Void = { ruleList in
             if let ruleList {
                 webView.configuration.userContentController.add(ruleList)
-            } else if let error {
-                print("I-Bloxd ad filter unavailable: \(error.localizedDescription)")
             }
             DispatchQueue.main.async {
                 guard !context.coordinator.hasStartedInitialLoad else { return }
                 context.coordinator.hasStartedInitialLoad = true
-                webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 60))
+                var request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
+                request.setValue("I-Bloxd", forHTTPHeaderField: "X-Requested-With")
+                webView.load(request)
             }
+        }
+        if let ruleStore {
+            ruleStore.lookUpContentRuleList(forIdentifier: Self.adRuleListIdentifier) { cachedList, lookupError in
+                if let cachedList {
+                    startInitialLoad(cachedList)
+                } else {
+                    ruleStore.compileContentRuleList(
+                        forIdentifier: Self.adRuleListIdentifier,
+                        encodedContentRuleList: Self.adBlockingRules
+                    ) { compiledList, compileError in
+                        if let compileError {
+                            print("I-Bloxd ad filter unavailable: \(compileError.localizedDescription)")
+                        }
+                        startInitialLoad(compiledList)
+                    }
+                }
+            }
+        } else {
+            startInitialLoad(nil)
         }
 
         return webView
@@ -322,11 +347,15 @@ struct OptimizedWebView: UIViewRepresentable {
         var hasStartedInitialLoad = false
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame,
+                  let host = message.frameInfo.securityOrigin.host.lowercased() as String? else { return }
             if message.name == "bloxdPackRetry" {
+                guard host == "bloxd.io" || host.hasSuffix(".bloxd.io") else { return }
                 Task { @MainActor in BloxdPackBridge.shared.tryDeliverPending() }
                 return
             }
             guard message.name == "bloxdPackInstall",
+                  host == "bloxdhub.com" || host.hasSuffix(".bloxdhub.com"),
                   let body = message.body as? [String: Any],
                   let name = body["name"] as? String else { return }
             let kind = ModKind(rawValue: body["kind"] as? String ?? "") ?? .other
