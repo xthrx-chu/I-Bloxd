@@ -34,7 +34,15 @@ final class BloxdPackBridge {
 
     func setImporterReady(_ ready: Bool) {
         importerReady = ready
-        if ready { tryDeliverPending() }
+        if ready {
+            tryDeliverPending()
+        } else if isDelivering, pending?.codeText == nil, let webView = gameWebView {
+            // Stop a large ZIP transfer as soon as the user closes the importer.
+            // The pack stays queued and can resume when the importer is reopened.
+            Task { @MainActor in
+                _ = try? await webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
+            }
+        }
     }
 
     func queue(_ pack: ModPack) async throws {
@@ -172,6 +180,11 @@ final class BloxdPackBridge {
             tryDeliverPending()
             return
         }
+        guard importerReady else {
+            try? handle.close()
+            isDelivering = false
+            return
+        }
         let chunkSize = transferChunkSize
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
@@ -227,7 +240,11 @@ final class BloxdPackBridge {
                             try? handle.close()
                             try? await webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
                             self.isDelivering = false
-                            ModLibraryStore.shared.statusMessage = "The pack transfer was interrupted. The ZIP remains saved in Mods; tap Install to retry."
+                            if self.importerReady {
+                                // The importer may have been reopened while this
+                                // chunk was in flight; restart with a fresh transfer.
+                                self.tryDeliverPending()
+                            }
                             return
                         }
                         if nextOffset >= totalSize {
@@ -285,11 +302,36 @@ final class BloxdPackBridge {
           input.files = data.files;
           input.dispatchEvent(new Event('input', { bubbles: true }));
           input.dispatchEvent(new Event('change', { bubbles: true }));
-          await new Promise(resolve => setTimeout(resolve, 650));
-          if (!input.isConnected || window.__ibloxdPackImporterOpen !== true) return 'no-file-input';
-          const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          if (!input.isConnected || window.__ibloxdPackImporterOpen !== true) {
+            delete window.__ibloxdPackTransfer;
+            return 'no-file-input';
+          }
+          const importerRoot = input.closest('form,[role="dialog"],dialog') || document;
+          const findApply = () => Array.from(importerRoot.querySelectorAll('button,[role="button"]'))
             .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
-          if (apply) apply.click();
+          await new Promise(resolve => {
+            let finished = false;
+            let observer;
+            let timeout;
+            const finish = button => {
+              if (finished) return;
+              finished = true;
+              observer?.disconnect();
+              clearTimeout(timeout);
+              if (button) button.click();
+              resolve();
+            };
+            observer = new MutationObserver(() => finish(findApply()));
+            observer.observe(importerRoot, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeFilter: ['disabled']
+            });
+            timeout = setTimeout(() => finish(null), 5000);
+            finish(findApply());
+          });
           delete window.__ibloxdPackTransfer;
           return 'file-sent';
         } catch (_) {
