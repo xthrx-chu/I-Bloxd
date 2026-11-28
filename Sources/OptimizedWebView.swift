@@ -40,7 +40,7 @@ final class BloxdPackBridge {
           const transfer = new DataTransfer();
           transfer.items.add(file);
           const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
-          const input = inputs.find(el => /zip/i.test(el.accept || '')) || inputs[0];
+          const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
           if (!input) return 'no-file-input';
           try {
             input.files = transfer.files;
@@ -84,6 +84,21 @@ struct OptimizedWebView: UIViewRepresentable {
 
     private static let bloxdhubInstallScript = """
     (() => {
+      if (location.hostname === 'bloxd.io' || location.hostname.endsWith('.bloxd.io')) {
+        let hasFileInput = false;
+        const retryWhenImporterOpens = () => {
+          const found = document.querySelector('input[type="file"]:not(:disabled)');
+          if (found && !hasFileInput) {
+            hasFileInput = true;
+            window.webkit.messageHandlers.bloxdPackRetry.postMessage('retry');
+          } else if (!found) {
+            hasFileInput = false;
+          }
+        };
+        retryWhenImporterOpens();
+        new MutationObserver(retryWhenImporterOpens).observe(document.documentElement, { childList: true, subtree: true });
+        return;
+      }
       if (!(location.hostname === 'bloxdhub.com' || location.hostname.endsWith('.bloxdhub.com'))) return;
       const isPackDownload = anchor => {
         try {
@@ -171,6 +186,7 @@ struct OptimizedWebView: UIViewRepresentable {
         configuration.defaultWebpagePreferences = preferences
 
         configuration.userContentController.add(context.coordinator, name: "bloxdPackInstall")
+        configuration.userContentController.add(context.coordinator, name: "bloxdPackRetry")
         configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -221,6 +237,10 @@ struct OptimizedWebView: UIViewRepresentable {
         var hasStartedInitialLoad = false
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.name == "bloxdPackRetry" {
+                Task { @MainActor in BloxdPackBridge.shared.tryDeliverPending() }
+                return
+            }
             guard message.name == "bloxdPackInstall",
                   let body = message.body as? [String: Any],
                   let rawURL = body["url"] as? String,
