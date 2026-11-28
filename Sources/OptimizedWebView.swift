@@ -77,7 +77,7 @@ struct OptimizedWebView: UIViewRepresentable {
             encodedContent: Self.adBlockingRules
         ) { ruleList, error in
             if let ruleList {
-                configuration.userContentController.add(ruleList)
+                webView.configuration.userContentController.add(ruleList)
             } else if let error {
                 print("I-Bloxd ad filter unavailable: \(error.localizedDescription)")
             }
