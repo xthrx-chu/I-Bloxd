@@ -627,6 +627,15 @@ struct OptimizedWebView: UIViewRepresentable {
         }
 
         func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+            // Reject known oversized downloads before WebKit writes them to disk.
+            if response.expectedContentLength > 50 * 1024 * 1024 {
+                activeDownloadDestination = nil
+                Task { @MainActor in
+                    ModLibraryStore.shared.statusMessage = "The download is larger than the 50 MB library limit."
+                }
+                completionHandler(nil)
+                return
+            }
             do {
                 try FileManager.default.createDirectory(at: ModLibraryPaths.directory, withIntermediateDirectories: true)
                 let proposedName = suggestedFilename.isEmpty ? "Downloaded pack.zip" : suggestedFilename
