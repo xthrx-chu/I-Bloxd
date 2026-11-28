@@ -153,8 +153,6 @@ final class BloxdPackBridge {
     }
 }
 
-/// Runtime graphics capability probe. It reports what this specific WKWebView
-/// exposes; it does not attempt to toggle private WebKit flags or force a GPU mode.
 @MainActor
 final class GraphicsCapabilityStore: ObservableObject {
     static let shared = GraphicsCapabilityStore()
