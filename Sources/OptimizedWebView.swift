@@ -252,7 +252,6 @@ struct OptimizedWebView: UIViewRepresentable {
             window.webkit.messageHandlers.bloxdGraphics.postMessage({
               webgpu: true,
               adapterAvailable: Boolean(adapter),
-              maxTextureDimension2D: adapter ? adapter.limits.maxTextureDimension2D : null,
               webgl2: Boolean(gl),
               compressedTextureFormats: [...compressedTextureFormats, ...adapterFeatures],
               maxTextureDimension2D: adapter?.limits?.maxTextureDimension2D ?? null
