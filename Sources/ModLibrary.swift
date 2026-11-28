@@ -58,6 +58,17 @@ final class ModLibraryStore: ObservableObject {
         let imported = try await Task.detached(priority: .utility) {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             var newPacks: [ModPack] = []
+            var copiedFiles: [URL] = []
+            var completed = false
+            defer {
+                // If any selected file fails validation or copying, roll back
+                // earlier copies so failed multi-file imports do not leak storage.
+                if !completed {
+                    for fileURL in copiedFiles {
+                        try? FileManager.default.removeItem(at: fileURL)
+                    }
+                }
+            }
             newPacks.reserveCapacity(urls.count)
             for source in urls {
                 let hasAccess = source.startAccessingSecurityScopedResource()
@@ -82,6 +93,7 @@ final class ModLibraryStore: ObservableObject {
                 let filename = "\(UUID().uuidString).\(ext)"
                 let destination = directory.appendingPathComponent(filename)
                 try FileManager.default.copyItem(at: source, to: destination)
+                copiedFiles.append(destination)
                 newPacks.append(ModPack(
                     id: UUID(),
                     name: source.deletingPathExtension().lastPathComponent,
@@ -91,11 +103,21 @@ final class ModLibraryStore: ObservableObject {
                     sourceURL: nil
                 ))
             }
+            completed = true
             return newPacks
         }.value
 
         packs.insert(contentsOf: imported, at: 0)
-        try saveIndex()
+        do {
+            try saveIndex()
+        } catch {
+            let importedIDs = Set(imported.map(\.id))
+            packs.removeAll { importedIDs.contains($0.id) }
+            for pack in imported {
+                try? FileManager.default.removeItem(at: pack.fileURL)
+            }
+            throw error
+        }
     }
 
     @discardableResult
