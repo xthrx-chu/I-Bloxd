@@ -166,6 +166,7 @@ final class BloxdPackBridge {
                     self.pendingPack = nil
                     ModLibraryStore.shared.statusMessage = "The mod code was inserted into Bloxd's code field. Review it and save the world."
                 } else if let result = result as? String, result == "code-copied" {
+                    UIPasteboard.general.string = payload
                     self.pending = nil
                     self.pendingPack = nil
                     ModLibraryStore.shared.statusMessage = "The mod code was copied. Paste it into Bloxd's world-code editor."
