@@ -7,6 +7,7 @@ on:
     paths:
       - "Sources/**"
       - "project.yml"
+      - "Entitlements.plist"
       - ".github/workflows/build-ios.yml"
 
 permissions:
