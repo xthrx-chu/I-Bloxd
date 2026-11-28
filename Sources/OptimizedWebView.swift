@@ -181,13 +181,18 @@ final class GraphicsCapabilityStore: ObservableObject {
 
     func update(_ report: [String: Any]) {
         let hasWebGPU = report["webgpu"] as? Bool ?? false
-        let adapterAvailable = report["adapterAvailable"] as? Bool ?? false
         let hasWebGL2 = report["webgl2"] as? Bool ?? false
         let formats = report["compressedTextureFormats"] as? [String] ?? []
 
-        webGPUStatus = !hasWebGPU
-            ? "WebGPU API unavailable"
-            : (adapterAvailable ? "WebGPU adapter available" : "WebGPU API exposed, but no adapter is available")
+        if let adapterAvailable = report["adapterAvailable"] as? Bool {
+            webGPUStatus = adapterAvailable
+                ? "WebGPU adapter available"
+                : "WebGPU API exposed, but no adapter is available"
+        } else {
+            webGPUStatus = hasWebGPU
+                ? "WebGPU API exposed; checking adapter"
+                : "WebGPU API unavailable"
+        }
         webGLStatus = hasWebGL2 ? "WebGL 2 available" : "WebGL 2 unavailable"
         textureFormatsStatus = formats.isEmpty
             ? "No compressed texture formats reported"
