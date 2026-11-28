@@ -2,7 +2,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum ModLibraryPaths {
-    static let directory = ModLibraryPaths.directory
+    static let directory: URL = {
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Mods", isDirectory: true)
+    }()
 }
 
 enum ModKind: String, CaseIterable, Codable, Identifiable {
@@ -38,10 +41,7 @@ struct ModPack: Identifiable, Codable, Equatable {
 @MainActor
 final class ModLibraryStore: ObservableObject {
     static let shared = ModLibraryStore()
-    static let directory: URL = {
-        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("Mods", isDirectory: true)
-    }()
+    static let directory = ModLibraryPaths.directory
 
     @Published private(set) var packs: [ModPack] = []
     @Published var statusMessage: String?
