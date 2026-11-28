@@ -40,7 +40,11 @@ final class BloxdPackBridge {
         guard let webView = gameWebView, let pending else { return }
         let isCodePack = ["js", "txt"].contains((pending.filename as NSString).pathExtension.lowercased())
         let base64 = pending.base64
-        let safeName = pending.filename.replacingOccurrences(of: "'", with: "")
+        // Encode the filename as a JavaScript string literal. Removing only
+        // apostrophes is insufficient: backslashes and line breaks can also
+        // escape the generated script.
+        let filenameJSON = (try? JSONSerialization.data(withJSONObject: pending.filename, options: [.fragmentsAllowed]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "\"pack.zip\""
         let script: String
         if isCodePack {
             if let codeData = Data(base64Encoded: pending.base64), let code = String(data: codeData, encoding: .utf8) {
@@ -69,7 +73,7 @@ final class BloxdPackBridge {
               const raw = atob('\(base64)');
               const bytes = new Uint8Array(raw.length);
               for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-              const file = new File([bytes], '\(safeName)', { type: 'application/zip' });
+              const file = new File([bytes], \(filenameJSON), { type: 'application/zip' });
               const transfer = new DataTransfer();
               transfer.items.add(file);
               const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
