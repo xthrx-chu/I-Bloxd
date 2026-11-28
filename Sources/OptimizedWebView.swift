@@ -239,11 +239,14 @@ struct OptimizedWebView: UIViewRepresentable {
       const scheduleEnhancements = () => {
         if (enhancementScheduled) return;
         enhancementScheduled = true;
-        requestAnimationFrame(() => {
+        // Workshop pages can emit bursts of DOM mutations. A short debounce
+        // avoids rescanning every frame while still enhancing newly-added links
+        // promptly after the page settles.
+        setTimeout(() => {
           enhancementScheduled = false;
           addInstallButton();
           addCodeInstallButton();
-        });
+        }, 160);
       };
       scheduleEnhancements();
       new MutationObserver(scheduleEnhancements).observe(document.documentElement, { childList: true, subtree: true });
