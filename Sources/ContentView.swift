@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum ClientTab: Hashable {
     case home, play, shop, settings
@@ -7,6 +8,7 @@ enum ClientTab: Hashable {
 struct ContentView: View {
     @State private var selectedTab: ClientTab = .home
     @State private var reloadToken = UUID()
+    @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -27,6 +29,8 @@ struct ContentView: View {
                 .tag(ClientTab.settings)
         }
         .tint(.cyan)
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepScreenAwake }
+        .onChange(of: keepScreenAwake) { value in UIApplication.shared.isIdleTimerDisabled = value }
     }
 }
 
@@ -131,7 +135,6 @@ struct ShopView: View {
 
 struct SettingsView: View {
     @Binding var reloadToken: UUID
-    @AppStorage("ibloxd.reduceMotion") private var reduceMotion = false
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
 
     var body: some View {
@@ -139,7 +142,6 @@ struct SettingsView: View {
             Form {
                 Section("Gameplay") {
                     Toggle("Keep screen awake while playing", isOn: $keepScreenAwake)
-                    Toggle("Reduce interface animations", isOn: $reduceMotion)
                     Button {
                         reloadToken = UUID()
                     } label: {
@@ -167,11 +169,5 @@ struct SettingsView: View {
             .navigationTitle("Settings")
         }
         .navigationViewStyle(.stack)
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
-        }
-        .onChange(of: keepScreenAwake) { value in
-            UIApplication.shared.isIdleTimerDisabled = value
-        }
     }
 }
