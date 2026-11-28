@@ -151,6 +151,10 @@ struct SettingsView: View {
                 Section("Performance") {
                     Label("Hardware-accelerated WebKit", systemImage: "cpu")
                     Label("Persistent game session storage", systemImage: "externaldrive")
+                    Label("Third-party ad networks filtered", systemImage: "hand.raised")
+                    Text("I-Bloxd blocks requests to a conservative list of known third-party advertising hosts in the game and shop views. First-party promotions served by Bloxd or Bloxdhub may still appear.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     Label("Native app navigation", systemImage: "square.stack.3d.up")
                     Text("Actual frame rate and graphics quality remain controlled by Bloxd's in-game settings and the device's supported graphics APIs.")
                         .font(.footnote)
