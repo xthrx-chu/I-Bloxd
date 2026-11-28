@@ -15,6 +15,7 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 - WebKit-managed JavaScript execution for the embedded game
 - Automatic cookie cleanup on every app launch (website sign-ins may need to be repeated; local storage and cached assets are preserved)
 - WKWebView configuration tuned for touch gameplay and platform GPU acceleration
+- Game and Workshop WebViews created lazily on first use to reduce startup work and idle memory
 - Session reload and keep-screen-awake controls
 - GitHub Actions workflow that packages an unsigned iOS IPA
 
@@ -61,7 +62,7 @@ The **Build I-Bloxd iOS** workflow runs on pushes to `main` and via manual dispa
 
 ## Performance approach
 
-The game remains Bloxd's own web game. I-Bloxd does not copy or reimplement Bloxd's proprietary engine. It uses native WebKit with a shared process pool and persistent website data, hardware-accelerated rendering where supported, multi-touch, a focused game view, and reduced browser UI. The compiled ad-blocking content rules are cached and reused between WebViews; Workshop DOM enhancements batch mutation handling to avoid repeated synchronous scans.
+The game remains Bloxd's own web game. I-Bloxd does not copy or reimplement Bloxd's proprietary engine. It uses native WebKit with a shared process pool and persistent website data, hardware-accelerated rendering where supported, multi-touch, a focused game view, and reduced browser UI. The game and Workshop WebViews are created only when their tabs are first opened, avoiding unnecessary startup work and idle web-content processes. The compiled ad-blocking content rules are cached and reused between WebViews; Workshop DOM enhancements batch mutation handling to avoid repeated synchronous scans.
 
 The app uses the system URL cache policy rather than forcing stale cached game documents, while WebKit retains normal HTTP cache behavior for static resources. Large mod downloads are capped at 50 MB and checked for a ZIP signature before entering the library. Automatic ZIP capture is restricted to Bloxdhub hosts, and the JavaScript bridge checks the calling page's main-frame origin.
 
