@@ -162,7 +162,13 @@ final class ModLibraryStore: ObservableObject {
         let pack = ModPack(id: UUID(), name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Downloaded pack" : name,
                            kind: kind, filename: filename, dateAdded: Date(), sourceURL: url.absoluteString)
         packs.insert(pack, at: 0)
-        try saveIndex()
+        do {
+            try saveIndex()
+        } catch {
+            packs.removeAll { $0.id == pack.id }
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
         return pack
     }
 
@@ -183,7 +189,13 @@ final class ModLibraryStore: ObservableObject {
             sourceURL: sourceURL
         )
         packs.insert(pack, at: 0)
-        try saveIndex()
+        do {
+            try saveIndex()
+        } catch {
+            packs.removeAll { $0.id == pack.id }
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
         return pack
     }
 
@@ -217,7 +229,13 @@ final class ModLibraryStore: ObservableObject {
             sourceURL: sourceURL?.absoluteString
         )
         packs.insert(pack, at: 0)
-        try? saveIndex()
+        do {
+            try saveIndex()
+        } catch {
+            packs.removeAll { $0.id == pack.id }
+            try? FileManager.default.removeItem(at: fileURL)
+            statusMessage = "The downloaded pack could not be added to the library index."
+        }
     }
 
     func delete(_ pack: ModPack) {

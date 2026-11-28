@@ -140,13 +140,33 @@ final class BloxdPackBridge {
               input.files = transfer.files;
               input.dispatchEvent(new Event('input', { bubbles: true }));
               input.dispatchEvent(new Event('change', { bubbles: true }));
-              await new Promise(resolve => setTimeout(resolve, 650));
+              await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
               // If the importer was closed or its input was replaced during
               // the handoff, do not click an unrelated Apply button.
               if (!input.isConnected || window.__ibloxdPackImporterOpen !== true) return 'no-file-input';
-              const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
+              const importerRoot = input.closest('form,[role="dialog"],dialog') || input.parentElement || document;
+              const findApply = () => Array.from(importerRoot.querySelectorAll('button,[role="button"]'))
                 .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
-              if (apply) apply.click();
+              await new Promise(resolve => {
+                let finished = false;
+                const finish = button => {
+                  if (finished) return;
+                  finished = true;
+                  observer.disconnect();
+                  clearTimeout(timeout);
+                  if (button) button.click();
+                  resolve();
+                };
+                const observer = new MutationObserver(() => finish(findApply()));
+                observer.observe(importerRoot, {
+                  childList: true,
+                  subtree: true,
+                  attributes: true,
+                  attributeFilter: ['disabled']
+                });
+                const timeout = setTimeout(() => finish(null), 5000);
+                finish(findApply());
+              });
               return 'file-sent';
             } catch (error) {
               return 'file-transfer-blocked';

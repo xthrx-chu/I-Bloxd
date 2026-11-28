@@ -6,6 +6,7 @@ enum ClientTab: Hashable {
 }
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: ClientTab = .home
     @State private var reloadToken = UUID()
     @State private var hasOpenedGame = false
@@ -47,19 +48,22 @@ struct ContentView: View {
         // Keep the display awake only during gameplay. Leaving this enabled
         // on Home, Shop, Mods, or Settings needlessly drains battery.
         .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && selectedTab == .play
+            UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && keepScreenAwake && selectedTab == .play
         }
         .onChange(of: keepScreenAwake) { value in
-            UIApplication.shared.isIdleTimerDisabled = value && selectedTab == .play
+            UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && value && selectedTab == .play
         }
         .onChange(of: selectedTab) { tab in
-            UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && tab == .play
+            UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && keepScreenAwake && tab == .play
             if tab == .play { hasOpenedGame = true }
             if tab == .mods && modLibrary == nil {
                 // Defer the library index read until the user opens Mods.
                 // Workshop download flows can still initialize the shared store on demand.
                 modLibrary = ModLibraryStore.shared
             }
+        }
+        .onChange(of: scenePhase) { phase in
+            UIApplication.shared.isIdleTimerDisabled = phase == .active && keepScreenAwake && selectedTab == .play
         }
         .onReceive(NotificationCenter.default.publisher(for: .ibloxdOpenGame)) { _ in
             selectedTab = .play
