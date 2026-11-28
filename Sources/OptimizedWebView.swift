@@ -166,8 +166,59 @@ struct OptimizedWebView: UIViewRepresentable {
           anchor.insertAdjacentElement('afterend', button);
         });
       };
+      const addCodeInstallButton = () => {
+        const heading = Array.from(document.querySelectorAll('h2,h3,h4,button,[role="button"]'))
+          .find(el => (el.textContent || '').trim().toLowerCase() === 'get the code');
+        if (!heading || heading.dataset.ibloxdCodeEnhanced === '1') return;
+        heading.dataset.ibloxdCodeEnhanced = '1';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Download & Install';
+        button.style.cssText = 'margin:10px 0;padding:11px 16px;border:0;border-radius:10px;background:#06b6d4;color:#001018;font-weight:800;font-size:14px;cursor:pointer;';
+        button.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          button.disabled = true;
+          button.textContent = 'Preparing mod…';
+          const extractCode = () => {
+            const panel = heading.closest('section') || heading.parentElement?.parentElement || document;
+            const values = Array.from(panel.querySelectorAll('pre,code,textarea,[data-code]'))
+              .map(el => el.value || el.innerText || el.textContent || '')
+              .map(value => value.trim())
+              .filter(value => value.length > 40);
+            return values.sort((a, b) => b.length - a.length)[0] || '';
+          };
+          const sendCode = () => {
+            const code = extractCode();
+            if (!code) {
+              button.disabled = false;
+              button.textContent = 'Download & Install';
+              window.alert('Open the Get the code panel and try again.');
+              return;
+            }
+            window.webkit.messageHandlers.bloxdPackInstall.postMessage({
+              name: document.querySelector('h1')?.textContent?.trim() || 'Bloxd code mod',
+              kind: 'Mod',
+              code
+            });
+            button.textContent = 'Sent to I-Bloxd';
+          };
+          if (extractCode()) {
+            sendCode();
+          } else {
+            const toggle = heading.closest('button,[role="button"]') || heading;
+            toggle.click();
+            setTimeout(sendCode, 900);
+          }
+        });
+        heading.insertAdjacentElement('afterend', button);
+      };
       addInstallButton();
-      new MutationObserver(addInstallButton).observe(document.documentElement, { childList: true, subtree: true });
+      addCodeInstallButton();
+      new MutationObserver(() => {
+        addInstallButton();
+        addCodeInstallButton();
+      }).observe(document.documentElement, { childList: true, subtree: true });
     })();
     """
 
