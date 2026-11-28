@@ -50,7 +50,7 @@ final class BloxdPackBridge {
     }
 
     func tryDeliverPending() {
-        guard let webView = gameWebView else { return }
+        guard let webView = gameWebView, !isDeliveringPack else { return }
         if pending == nil {
             guard let pack = pendingPack, !isPreparingPack else { return }
             guard isCodeFile(pack.filename) || importerReady else { return }
@@ -99,7 +99,6 @@ final class BloxdPackBridge {
         let payload = pending.payload
         let filename = pending.filename
         let deliveredPackURL = pendingPack?.fileURL
-        guard !isDeliveringPack else { return }
         isDeliveringPack = true
         let script: String
 
