@@ -219,25 +219,36 @@ struct OptimizedWebView: UIViewRepresentable {
         // a competing shader pipeline. This reports texture support without
         // allocating GPU resources during the game's startup path.
         const reportGraphics = async () => {
+          const gl = document.createElement('canvas').getContext('webgl2');
+          const compressedTextureFormats = gl
+            ? (gl.getSupportedExtensions() || []).filter(name => /compressed_texture/i.test(name))
+            : [];
           if (!navigator.gpu) {
-            window.webkit.messageHandlers.bloxdGraphics.postMessage({ available: false, reason: 'WebGPU API unavailable' });
+            window.webkit.messageHandlers.bloxdGraphics.postMessage({
+              webgpu: false,
+              webgl2: Boolean(gl),
+              compressedTextureFormats
+            });
             return;
           }
           try {
             const adapter = await navigator.gpu.requestAdapter();
-            if (!adapter) {
-              window.webkit.messageHandlers.bloxdGraphics.postMessage({ available: false, reason: 'No WebGPU adapter returned' });
-              return;
-            }
-            const compression = ['texture-compression-bc', 'texture-compression-etc2', 'texture-compression-astc']
-              .filter(feature => adapter.features.has(feature));
+            const adapterFeatures = adapter
+              ? Array.from(adapter.features).filter(name => name.startsWith('texture-compression-'))
+              : [];
             window.webkit.messageHandlers.bloxdGraphics.postMessage({
-              available: true,
-              maxTextureDimension2D: adapter.limits.maxTextureDimension2D,
-              compression
+              webgpu: true,
+              adapterAvailable: Boolean(adapter),
+              webgl2: Boolean(gl),
+              compressedTextureFormats: [...compressedTextureFormats, ...adapterFeatures]
             });
-          } catch (error) {
-            window.webkit.messageHandlers.bloxdGraphics.postMessage({ available: false, reason: String(error).slice(0, 180) });
+          } catch (_) {
+            window.webkit.messageHandlers.bloxdGraphics.postMessage({
+              webgpu: true,
+              adapterAvailable: false,
+              webgl2: Boolean(gl),
+              compressedTextureFormats
+            });
           }
         };
         reportGraphics();
