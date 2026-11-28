@@ -278,7 +278,7 @@ final class BloxdPackBridge {
           input.dispatchEvent(new Event('input', { bubbles: true }));
           input.dispatchEvent(new Event('change', { bubbles: true }));
           await new Promise(resolve => setTimeout(resolve, 650));
-          if (!input.isConnected) return 'no-file-input';
+          if (!input.isConnected || window.__ibloxdPackImporterOpen !== true) return 'no-file-input';
           const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
             .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
           if (apply) apply.click();
@@ -421,11 +421,11 @@ struct OptimizedWebView: UIViewRepresentable {
         // user click keeps pack-import detection off the animation hot path.
         const selector = 'input[type="file"]:not(:disabled)';
         const announceImporter = () => {
-          window.webkit.messageHandlers.bloxdPackRetry.postMessage(
-            document.querySelector(selector) ? 'open' : 'closed'
-          );
+          const isOpen = Boolean(document.querySelector(selector));
+          window.__ibloxdPackImporterOpen = isOpen;
+          window.webkit.messageHandlers.bloxdPackRetry.postMessage(isOpen ? 'open' : 'closed');
         };
-        if (document.querySelector(selector)) announceImporter();
+        announceImporter();
         document.addEventListener('click', event => {
           const target = event.target instanceof Element ? event.target : event.target?.parentElement;
           const action = target?.closest('button,[role="button"],label,[data-testid]');
@@ -438,7 +438,7 @@ struct OptimizedWebView: UIViewRepresentable {
           ].filter(Boolean).join(' ').toLowerCase();
           // Ignore normal gameplay taps. Only inspect the importer after a
           // control whose label suggests opening a pack/upload workflow.
-          if (!/(import|shader|texture|pack|upload|browse)/.test(label)) return;
+          if (!/(import|shader|texture|pack|upload|browse|close|cancel|back|done)/.test(label)) return;
           requestAnimationFrame(announceImporter);
         }, { capture: true, passive: true });
         return;
