@@ -506,7 +506,7 @@ struct OptimizedWebView: UIViewRepresentable {
             activeDownloadDestination = nil
             activeDownloadSource = nil
             Task { @MainActor in
-                ModLibraryStore.shared.registerDownloadedFile(at: destination, sourceURL: source, name: name, kind: kind)
+                await ModLibraryStore.shared.registerDownloadedFile(at: destination, sourceURL: source, name: name, kind: kind)
             }
         }
 
