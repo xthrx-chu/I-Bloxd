@@ -2,6 +2,13 @@ name: Build I-Bloxd iOS
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "project.yml"
+      - "Entitlements.plist"
+      - ".github/workflows/build-ios.yml"
   push:
     branches: [main]
     paths:
@@ -51,6 +58,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish GitHub release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}-${{ github.run_attempt }}
