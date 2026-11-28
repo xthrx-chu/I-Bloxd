@@ -258,12 +258,41 @@ final class BloxdPackBridge {
                       input.files = data.files;
                       input.dispatchEvent(new Event('input', { bubbles: true }));
                       input.dispatchEvent(new Event('change', { bubbles: true }));
+                      // Release the full-size transfer buffer as soon as the
+                      // File has been handed to the input.
                       delete window.__ibloxdPackTransfer;
-                      setTimeout(() => {
-                        const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
-                          .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
-                        if (apply) apply.click();
-                      }, 650);
+                      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                      if (!input.isConnected || window.__ibloxdPackImporterOpen !== true) return 'no-file-input';
+
+                      const importerRoot = input.closest('form,[role="dialog"],dialog') || input.parentElement || document;
+                      const findApply = () => Array.from(importerRoot.querySelectorAll('button,[role="button"]'))
+                        .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
+                      await new Promise(resolve => {
+                        let finished = false;
+                        let timeout;
+                        const finish = button => {
+                          if (finished || !button) return;
+                          finished = true;
+                          observer.disconnect();
+                          clearTimeout(timeout);
+                          button.click();
+                          resolve();
+                        };
+                        const observer = new MutationObserver(() => finish(findApply()));
+                        observer.observe(importerRoot, {
+                          childList: true,
+                          subtree: true,
+                          attributes: true,
+                          attributeFilter: ['disabled']
+                        });
+                        timeout = setTimeout(() => {
+                          if (finished) return;
+                          finished = true;
+                          observer.disconnect();
+                          resolve();
+                        }, 5000);
+                        finish(findApply());
+                      });
                       return 'file-sent';
                     } catch (_) {
                       delete window.__ibloxdPackTransfer;
