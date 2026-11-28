@@ -17,6 +17,7 @@ final class BloxdPackBridge {
     private var pending: (payload: String, filename: String)?
     private var isPreparingPack = false
     private var importerReady = false
+    private var isDeliveringPack = false
 
     private func isCodeFile(_ filename: String) -> Bool {
         ["js", "txt"].contains((filename as NSString).pathExtension.lowercased())
@@ -98,6 +99,8 @@ final class BloxdPackBridge {
         let payload = pending.payload
         let filename = pending.filename
         let deliveredPackURL = pendingPack?.fileURL
+        guard !isDeliveringPack else { return }
+        isDeliveringPack = true
         let script: String
 
         if isCodePack {
@@ -138,11 +141,10 @@ final class BloxdPackBridge {
               input.files = transfer.files;
               input.dispatchEvent(new Event('input', { bubbles: true }));
               input.dispatchEvent(new Event('change', { bubbles: true }));
-              setTimeout(() => {
-                const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
-                  .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
-                if (apply) apply.click();
-              }, 650);
+              await new Promise(resolve => setTimeout(resolve, 650));
+              const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
+                .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
+              if (apply) apply.click();
               return 'file-sent';
             } catch (error) {
               return 'file-transfer-blocked';
@@ -161,9 +163,13 @@ final class BloxdPackBridge {
                     in: nil,
                     contentWorld: .page
                 )
+                self.isDeliveringPack = false
                 // Ignore a stale completion if a newer pack was queued while
-                // WebKit was still processing this transfer.
-                guard self.pendingPack?.fileURL == deliveredPackURL else { return }
+                // WebKit was still processing this transfer, then start it.
+                guard self.pendingPack?.fileURL == deliveredPackURL else {
+                    self.tryDeliverPending()
+                    return
+                }
                 if let result = result as? String, result == "file-sent" {
                     self.pending = nil
                     self.pendingPack = nil
@@ -185,7 +191,11 @@ final class BloxdPackBridge {
                     ModLibraryStore.shared.statusMessage = "Bloxd did not accept the automatic file handoff. Open its own file picker to install this ZIP."
                 }
             } catch {
-                guard self.pendingPack?.fileURL == deliveredPackURL else { return }
+                self.isDeliveringPack = false
+                guard self.pendingPack?.fileURL == deliveredPackURL else {
+                    self.tryDeliverPending()
+                    return
+                }
                 ModLibraryStore.shared.statusMessage = "Bloxd could not receive this pack. Open its own file picker to install it. (\(error.localizedDescription))"
             }
         }
