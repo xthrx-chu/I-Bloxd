@@ -186,7 +186,6 @@ struct ShopView: View {
 
 struct SettingsView: View {
     @Binding var reloadToken: UUID
-    @StateObject private var graphics = GraphicsCapabilityStore.shared
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
     @State private var availableMemory = ProcessMemoryDiagnostics.availableMemoryDescription
     @StateObject private var graphicsDiagnostics = GraphicsCapabilityStore.shared
@@ -230,15 +229,6 @@ struct SettingsView: View {
                     Label(graphicsDiagnostics.webGLStatus, systemImage: "viewfinder")
                     Label(graphicsDiagnostics.textureFormatsStatus, systemImage: "square.3.layers.3d")
                     Text("Shader packs that use WebGPU need the API to be exposed by this WKWebView and the Bloxd New WebGPU Renderer enabled. Texture compression support varies by device and renderer. These readings are capability checks, not a guarantee that every pack is compatible.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Section("Graphics & Shaders") {
-                    Label(graphics.status, systemImage: "gpu")
-                    Text(graphics.details)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text("This check requests a WebGPU adapter only; it does not create a device or consume a shader pipeline. Bloxd and each individual pack still determine whether a shader or compressed texture format can be loaded.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
