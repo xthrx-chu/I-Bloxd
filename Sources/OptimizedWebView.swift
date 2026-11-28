@@ -85,77 +85,63 @@ final class BloxdPackBridge {
         guard let pending else { return }
         let isCodePack = ["js", "txt"].contains((pending.filename as NSString).pathExtension.lowercased())
         let payload = pending.payload
-        // Encode the filename as a JavaScript string literal. Removing only
-        // apostrophes is insufficient: backslashes and line breaks can also
-        // escape the generated script.
-        let filenameJSON = (try? JSONSerialization.data(withJSONObject: pending.filename, options: [.fragmentsAllowed]))
-            .flatMap { String(data: $0, encoding: .utf8) } ?? "\"pack.zip\""
+        let filename = pending.filename
         let script: String
+
         if isCodePack {
-            let code = payload
-            UIPasteboard.general.string = code
-            // Embed code as a JSON-escaped JS string. This avoids a second
-            // base64 decode plus atob/TextDecoder/Uint8Array allocations in
-            // WebKit when installing text-based mods.
-            let codeJSON = (try? JSONSerialization.data(withJSONObject: code, options: [.fragmentsAllowed]))
-                .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
             script = """
-            (() => {
-              const code = \(codeJSON);
-              const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
-              const target = fields.find(el => /world.?code|code/i.test([el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' '))) ||
-                             (document.querySelectorAll('textarea').length === 1 ? document.querySelector('textarea') : null);
-              if (!target) return 'code-copied';
-              if (target.isContentEditable) target.textContent = code;
-              else {
-                const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value')?.set;
-                if (setter) setter.call(target, code); else target.value = code;
-              }
-              target.dispatchEvent(new Event('input', { bubbles: true }));
-              target.dispatchEvent(new Event('change', { bubbles: true }));
-              return 'code-inserted';
-            })();
+            const code = payload;
+            const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
+            const target = fields.find(el => /world.?code|code/i.test([el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' '))) ||
+                           (document.querySelectorAll('textarea').length === 1 ? document.querySelector('textarea') : null);
+            if (!target) return 'code-copied';
+            if (target.isContentEditable) target.textContent = code;
+            else {
+              const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value')?.set;
+              if (setter) setter.call(target, code); else target.value = code;
+            }
+            target.dispatchEvent(new Event('input', { bubbles: true }));
+            target.dispatchEvent(new Event('change', { bubbles: true }));
+            return 'code-inserted';
             """
         } else {
             script = """
-            (() => {
-              // Decode in bounded chunks instead of holding one full-size
-              // atob() string and one equally large Uint8Array at the same time.
-              // 64 KiB is divisible by four, so each base64 slice is independent.
-              const encoded = '\(payload)';
-              const parts = [];
-              const chunkSize = 64 * 1024;
-              for (let offset = 0; offset < encoded.length; offset += chunkSize) {
-                const raw = atob(encoded.slice(offset, offset + chunkSize));
-                const bytes = new Uint8Array(raw.length);
-                for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-                parts.push(bytes);
-              }
-              const file = new File(parts, \(filenameJSON), { type: 'application/zip' });
-              const transfer = new DataTransfer();
-              transfer.items.add(file);
-              const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
-              const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
-              if (!input) return 'no-file-input';
-              try {
-                input.files = transfer.files;
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-                input.dispatchEvent(new Event('change', { bubbles: true }));
-                setTimeout(() => {
-                  const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
-                    .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
-                  if (apply) apply.click();
-                }, 650);
-                return 'file-sent';
-              } catch (error) {
-                return 'file-transfer-blocked';
-              }
-            })();
+            const raw = atob(payload);
+            const bytes = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+            const file = new File([bytes], filename, { type: 'application/zip' });
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
+            const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
+            if (!input) return 'no-file-input';
+            try {
+              input.files = transfer.files;
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              input.dispatchEvent(new Event('change', { bubbles: true }));
+              setTimeout(() => {
+                const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
+                  .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
+                if (apply) apply.click();
+              }, 650);
+              return 'file-sent';
+            } catch (error) {
+              return 'file-transfer-blocked';
+            }
             """
         }
-        webView.evaluateJavaScript(script) { [weak self] result, error in
-            guard let self else { return }
-            Task { @MainActor in
+
+        // Pass large pack payloads as WebKit arguments instead of interpolating
+        // them into a giant JavaScript source string. This avoids an extra
+        // source-string copy and keeps filenames/code safely escaped.
+        Task { @MainActor in
+            do {
+                let result = try await webView.callAsyncJavaScript(
+                    script,
+                    arguments: ["payload": payload, "filename": filename],
+                    in: nil,
+                    contentWorld: .page
+                )
                 if let result = result as? String, result == "file-sent" {
                     self.pending = nil
                     self.pendingPack = nil
@@ -175,6 +161,8 @@ final class BloxdPackBridge {
                 } else {
                     ModLibraryStore.shared.statusMessage = "Bloxd did not accept the automatic file handoff. Open its own file picker to install this ZIP."
                 }
+            } catch {
+                ModLibraryStore.shared.statusMessage = "Bloxd could not receive this pack. Open its own file picker to install it. (\(error.localizedDescription))"
             }
         }
     }
