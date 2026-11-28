@@ -129,6 +129,8 @@ final class ModLibraryStore: ObservableObject {
             throw ModLibraryError.invalidURL
         }
         let (temporaryURL, response) = try await URLSession.shared.download(from: url)
+        // Remove rejected temporary downloads; a successful move below makes this a harmless no-op.
+        defer { try? FileManager.default.removeItem(at: temporaryURL) }
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw ModLibraryError.badResponse(http.statusCode)
         }
