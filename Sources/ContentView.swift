@@ -1,0 +1,177 @@
+import SwiftUI
+
+enum ClientTab: Hashable {
+    case home, play, shop, settings
+}
+
+struct ContentView: View {
+    @State private var selectedTab: ClientTab = .home
+    @State private var reloadToken = UUID()
+
+    var body: some View {
+        TabView(selection: $selectedTab) {
+            HomeView(selectedTab: $selectedTab)
+                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tag(ClientTab.home)
+
+            GameView(reloadToken: $reloadToken)
+                .tabItem { Label("Play", systemImage: "gamecontroller.fill") }
+                .tag(ClientTab.play)
+
+            ShopView()
+                .tabItem { Label("Shop", systemImage: "bag.fill") }
+                .tag(ClientTab.shop)
+
+            SettingsView(reloadToken: $reloadToken)
+                .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
+                .tag(ClientTab.settings)
+        }
+        .tint(.cyan)
+    }
+}
+
+struct HomeView: View {
+    @Binding var selectedTab: ClientTab
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("I-BLOXD")
+                            .font(.system(size: 34, weight: .black, design: .rounded))
+                            .tracking(2)
+                        Text("Your Bloxd session, tuned for iPhone and iPad.")
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 24)
+
+                    Button { selectedTab = .play } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("JUMP IN").font(.caption.weight(.bold)).tracking(1.5)
+                                Text("Play Bloxd.io").font(.title2.bold())
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.up.right").font(.title2.bold())
+                        }
+                        .padding(22)
+                        .background(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button { selectedTab = .shop } label: {
+                        HStack(spacing: 16) {
+                            Image(systemName: "bag.fill").font(.largeTitle)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Bloxdhub Shop").font(.headline)
+                                Text("Browse the community shop and resources").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        }
+                        .padding(18)
+                        .background(Color.white.opacity(0.07))
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                    }
+                    .buttonStyle(.plain)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Built for Apple devices", systemImage: "speedometer")
+                            .font(.headline)
+                        Text("Persistent website data, hardware-accelerated WebKit rendering, reduced browser chrome, and a focused full-screen play view.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 8)
+                }
+                .padding(20)
+            }
+            .background(Color.black.ignoresSafeArea())
+            .navigationBarHidden(true)
+        }
+        .navigationViewStyle(.stack)
+    }
+}
+
+struct GameView: View {
+    @Binding var reloadToken: UUID
+    @State private var isImmersive = false
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            OptimizedWebView(url: URL(string: "https://bloxd.io/")!, reloadToken: $reloadToken)
+                .ignoresSafeArea(edges: isImmersive ? .all : [])
+            Button {
+                isImmersive.toggle()
+            } label: {
+                Image(systemName: isImmersive ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.headline)
+                    .padding(12)
+                    .background(.black.opacity(0.65), in: Circle())
+            }
+            .padding(.top, 8)
+            .padding(.trailing, 10)
+        }
+        .background(Color.black)
+    }
+}
+
+struct ShopView: View {
+    var body: some View {
+        NavigationView {
+            OptimizedWebView(url: URL(string: "https://bloxdhub.com/")!)
+                .navigationTitle("Bloxdhub Shop")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        .navigationViewStyle(.stack)
+    }
+}
+
+struct SettingsView: View {
+    @Binding var reloadToken: UUID
+    @AppStorage("ibloxd.reduceMotion") private var reduceMotion = false
+    @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section("Gameplay") {
+                    Toggle("Keep screen awake while playing", isOn: $keepScreenAwake)
+                    Toggle("Reduce interface animations", isOn: $reduceMotion)
+                    Button {
+                        reloadToken = UUID()
+                    } label: {
+                        Label("Reload game session", systemImage: "arrow.clockwise")
+                    }
+                }
+                Section("Performance") {
+                    Label("Hardware-accelerated WebKit", systemImage: "cpu")
+                    Label("Persistent game session storage", systemImage: "externaldrive")
+                    Label("Native app navigation", systemImage: "square.stack.3d.up")
+                    Text("Actual frame rate and graphics quality remain controlled by Bloxd's in-game settings and the device's supported graphics APIs.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Links") {
+                    Link("Bloxd.io", destination: URL(string: "https://bloxd.io/")!)
+                    Link("Bloxdhub", destination: URL(string: "https://bloxdhub.com/")!)
+                }
+                Section {
+                    Text("I-Bloxd is an unofficial community client and is not affiliated with Bloxd LTD.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Settings")
+        }
+        .navigationViewStyle(.stack)
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
+        }
+        .onChange(of: keepScreenAwake) { value in
+            UIApplication.shared.isIdleTimerDisabled = value
+        }
+    }
+}
