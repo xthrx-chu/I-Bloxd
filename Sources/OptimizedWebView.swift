@@ -81,7 +81,8 @@ final class BloxdPackBridge {
                     return
                 }
                 if let code = prepared.0 {
-                    self.deliverCode(code, to: webView)
+                    self.isDeliveringPack = true
+                    self.deliverCode(code, for: pack.fileURL, to: webView)
                 } else {
                     self.beginZIPTransfer(pack, byteCount: prepared.1, to: webView)
                 }
@@ -93,7 +94,7 @@ final class BloxdPackBridge {
         }
     }
 
-    private func deliverCode(_ code: String, to webView: WKWebView) {
+    private func deliverCode(_ code: String, for fileURL: URL, to webView: WKWebView) {
         UIPasteboard.general.string = code
         let codeJSON = (try? JSONSerialization.data(withJSONObject: code, options: [.fragmentsAllowed]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
@@ -117,11 +118,13 @@ final class BloxdPackBridge {
         webView.evaluateJavaScript(script) { [weak self] result, error in
             Task { @MainActor in
                 guard let self else { return }
+                self.isDeliveringPack = false
                 if error == nil, let result = result as? String, result == "code-inserted" || result == "code-copied" {
-                    self.pendingPack = nil
+                    if self.pendingPack?.fileURL == fileURL { self.pendingPack = nil }
                     ModLibraryStore.shared.statusMessage = result == "code-inserted"
                         ? "The mod code was inserted into Bloxd's code field. Review it and save the world."
                         : "The mod code was copied. Paste it into Bloxd's world-code editor."
+                    self.tryDeliverPending()
                 } else {
                     ModLibraryStore.shared.statusMessage = "Bloxd could not accept the code automatically. The item remains saved in Mods."
                 }
