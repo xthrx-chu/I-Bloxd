@@ -12,14 +12,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ibloxd-ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-15
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Validate entitlements
+        run: plutil -lint Entitlements.plist
       - name: Generate Xcode project
         run: xcodegen generate
       - name: Build unsigned app
