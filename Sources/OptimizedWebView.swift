@@ -396,9 +396,11 @@ struct OptimizedWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
             let response = navigationResponse.response
+            let host = response.url?.host?.lowercased() ?? ""
+            let isBloxdhub = host == "bloxdhub.com" || host.hasSuffix(".bloxdhub.com")
             let filename = response.suggestedFilename?.lowercased() ?? ""
             let mime = response.mimeType?.lowercased() ?? ""
-            if filename.hasSuffix(".zip") || mime == "application/zip" || mime == "application/x-zip-compressed" {
+            if isBloxdhub && (filename.hasSuffix(".zip") || mime == "application/zip" || mime == "application/x-zip-compressed") {
                 decisionHandler(.download)
             } else {
                 decisionHandler(.allow)
