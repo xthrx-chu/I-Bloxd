@@ -188,6 +188,7 @@ struct SettingsView: View {
     @Binding var reloadToken: UUID
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
     @State private var availableMemory = ProcessMemoryDiagnostics.availableMemoryDescription
+    @StateObject private var graphicsDiagnostics = GraphicsCapabilityStore.shared
 
     var body: some View {
         NavigationView {
@@ -220,6 +221,14 @@ struct SettingsView: View {
                     }
 
                     Text("This build requests Apple's Increased Memory Limit and Extended Virtual Addressing entitlements. iOS only honors them on supported devices when the app is signed with a provisioning profile authorized for those capabilities. The unsigned IPA does not activate them by itself.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Graphics compatibility") {
+                    Label(graphicsDiagnostics.webGPUStatus, systemImage: "cube.transparent")
+                    Label(graphicsDiagnostics.webGLStatus, systemImage: "viewfinder")
+                    Label(graphicsDiagnostics.textureFormatsStatus, systemImage: "square.3.layers.3d")
+                    Text("Shader packs that use WebGPU need the API to be exposed by this WKWebView and the Bloxd New WebGPU Renderer enabled. Texture compression support varies by device and renderer. These readings are capability checks, not a guarantee that every pack is compatible.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
