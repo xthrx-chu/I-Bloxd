@@ -180,32 +180,20 @@ final class GraphicsCapabilityStore: ObservableObject {
     @Published var textureFormatsStatus = "Open Play to check"
 
     func update(_ report: [String: Any]) {
-        let webGPUExposed = report["webgpu"] as? Bool ?? (report["available"] as? Bool ?? false)
-        let adapterAvailable = report["adapterAvailable"] as? Bool ?? (report["available"] as? Bool ?? false)
-        let reason = report["reason"] as? String
-        let compression = (report["compressedTextureFormats"] as? [String])
-            ?? (report["compression"] as? [String])
-            ?? []
-        let maxTextureDimension = report["maxTextureDimension2D"] as? Int
-        let hasWebGL2 = report["webgl2"] as? Bool
+        let hasWebGPU = report["webgpu"] as? Bool ?? false
+        let adapterAvailable = report["adapterAvailable"] as? Bool ?? false
+        let hasWebGL2 = report["webgl2"] as? Bool ?? false
+        let formats = report["compressedTextureFormats"] as? [String] ?? []
 
-        webGPUStatus = !webGPUExposed
-            ? "WebGPU API not exposed"
-            : (adapterAvailable ? "WebGPU adapter available" : (reason ?? "WebGPU API exposed, but no adapter is available"))
-        webGLStatus = hasWebGL2.map { $0 ? "WebGL 2 available" : "WebGL 2 unavailable" }
-            ?? "WebGL 2 not reported"
-
-        guard adapterAvailable else {
-            textureFormatsStatus = "WebGPU texture compression unavailable"
-            return
-        }
-
-        let formats = compression.isEmpty
-            ? "No compressed texture features reported"
-            : compression.joined(separator: ", ").uppercased()
-        let limit = maxTextureDimension.map { " · max 2D texture: \($0) px" } ?? ""
-        textureFormatsStatus = formats + limit
+        webGPUStatus = !hasWebGPU
+            ? "WebGPU API unavailable"
+            : (adapterAvailable ? "WebGPU adapter available" : "WebGPU API exposed, but no adapter is available")
+        webGLStatus = hasWebGL2 ? "WebGL 2 available" : "WebGL 2 unavailable"
+        textureFormatsStatus = formats.isEmpty
+            ? "No compressed texture formats reported"
+            : formats.joined(separator: ", ")
     }
+}
 }
 
 /// WKWebView wrapper with a conservative third-party ad-network content blocker.
