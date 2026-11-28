@@ -263,14 +263,20 @@ struct OptimizedWebView: UIViewRepresentable {
           );
         };
         if (document.querySelector(selector)) announceImporter();
-        let retryCheckPending = false;
-        document.addEventListener('click', () => {
-          if (retryCheckPending) return;
-          retryCheckPending = true;
-          setTimeout(() => {
-            retryCheckPending = false;
-            announceImporter();
-          }, 250);
+        document.addEventListener('click', event => {
+          const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+          const action = target?.closest('button,[role="button"],label,[data-testid]');
+          if (!action) return;
+          const label = [
+            action.textContent,
+            action.getAttribute('aria-label'),
+            action.getAttribute('title'),
+            action.getAttribute('data-testid')
+          ].filter(Boolean).join(' ').toLowerCase();
+          // Ignore normal gameplay taps. Only inspect the importer after a
+          // control whose label suggests opening a pack/upload workflow.
+          if (!/(import|shader|texture|pack|upload|browse)/.test(label)) return;
+          requestAnimationFrame(announceImporter);
         }, { capture: true, passive: true });
         return;
       }
@@ -303,8 +309,9 @@ struct OptimizedWebView: UIViewRepresentable {
             event.preventDefault();
             event.stopPropagation();
             const title = document.querySelector('h1')?.textContent?.trim() || 'Bloxdhub pack';
-            const text = document.body.innerText.toLowerCase();
-            const kind = text.includes('shader pack') ? 'Shader Pack' : (text.includes('texture pack') ? 'Texture Pack' : (text.includes('schematic') ? 'Other' : 'Mod'));
+            const itemText = (anchor.closest('article,section,[role="article"],[data-testid]')?.innerText ||
+                              anchor.parentElement?.innerText || anchor.textContent || '').toLowerCase();
+            const kind = itemText.includes('shader pack') ? 'Shader Pack' : (itemText.includes('texture pack') ? 'Texture Pack' : (itemText.includes('schematic') ? 'Other' : 'Mod'));
             button.disabled = true;
             button.textContent = 'Installing…';
             window.webkit.messageHandlers.bloxdPackInstall.postMessage({
