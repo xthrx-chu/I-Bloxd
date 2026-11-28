@@ -194,7 +194,6 @@ final class GraphicsCapabilityStore: ObservableObject {
             : formats.joined(separator: ", ")
     }
 }
-}
 
 /// WKWebView wrapper with a conservative third-party ad-network content blocker.
 /// The filter targets known advertising hosts; it does not rewrite Bloxd game code
