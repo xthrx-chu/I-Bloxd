@@ -16,6 +16,18 @@ final class BloxdPackBridge {
     private var pendingPack: (fileURL: URL, filename: String)?
     private var pending: (payload: String, filename: String)?
     private var isPreparingPack = false
+    private var importerReady = false
+
+    func setImporterReady(_ ready: Bool) {
+        importerReady = ready
+        if !ready {
+            // Release expanded ZIP/text payloads while the importer is closed.
+            // The original pack remains on disk and can be prepared on demand.
+            pending = nil
+        } else {
+            tryDeliverPending()
+        }
+    }
 
     func attach(_ webView: WKWebView, isGame: Bool) {
         if isGame {
@@ -31,7 +43,7 @@ final class BloxdPackBridge {
     }
 
     func tryDeliverPending() {
-        guard let webView = gameWebView else { return }
+        guard let webView = gameWebView, importerReady else { return }
         if pending == nil {
             guard let pack = pendingPack, !isPreparingPack else { return }
             isPreparingPack = true
@@ -58,8 +70,9 @@ final class BloxdPackBridge {
                         self.tryDeliverPending()
                         return
                     }
-                    self.pending = (payload, filename)
-                    self.pendingPack = nil
+                    if self.importerReady {
+                        self.pending = (payload, filename)
+                    }
                 } catch {
                     ModLibraryStore.shared.statusMessage = error.localizedDescription
                     self.pendingPack = nil
@@ -136,14 +149,19 @@ final class BloxdPackBridge {
             Task { @MainActor in
                 if let result = result as? String, result == "file-sent" {
                     self.pending = nil
+                    self.pendingPack = nil
                     ModLibraryStore.shared.statusMessage = "The pack was sent to Bloxd. If the game shows an Apply button, check that it completed."
                 } else if let result = result as? String, result == "code-inserted" {
                     self.pending = nil
+                    self.pendingPack = nil
                     ModLibraryStore.shared.statusMessage = "The mod code was inserted into Bloxd's code field. Review it and save the world."
                 } else if let result = result as? String, result == "code-copied" {
                     self.pending = nil
+                    self.pendingPack = nil
                     ModLibraryStore.shared.statusMessage = "The mod code was copied. Paste it into Bloxd's world-code editor."
                 } else if let result = result as? String, result == "no-file-input" {
+                    self.pending = nil
+                    self.importerReady = false
                     ModLibraryStore.shared.statusMessage = "Open Bloxd's pack importer first, then tap Install again. The ZIP is still saved in Mods."
                 } else {
                     ModLibraryStore.shared.statusMessage = "Bloxd did not accept the automatic file handoff. Open its own file picker to install this ZIP."
@@ -228,9 +246,9 @@ struct OptimizedWebView: UIViewRepresentable {
         // user click keeps pack-import detection off the animation hot path.
         const selector = 'input[type="file"]:not(:disabled)';
         const announceImporter = () => {
-          if (document.querySelector(selector)) {
-            window.webkit.messageHandlers.bloxdPackRetry.postMessage('retry');
-          }
+          window.webkit.messageHandlers.bloxdPackRetry.postMessage(
+            document.querySelector(selector) ? 'open' : 'closed'
+          );
         };
         if (document.querySelector(selector)) announceImporter();
         let retryCheckPending = false;
@@ -486,7 +504,8 @@ struct OptimizedWebView: UIViewRepresentable {
             let host = message.frameInfo.securityOrigin.host.lowercased()
             if message.name == "bloxdPackRetry" {
                 guard host == "bloxd.io" || host.hasSuffix(".bloxd.io") else { return }
-                Task { @MainActor in BloxdPackBridge.shared.tryDeliverPending() }
+                let isOpen = (message.body as? String) == "open"
+                Task { @MainActor in BloxdPackBridge.shared.setImporterReady(isOpen) }
                 return
             }
             if message.name == "bloxdGraphicsProbe" {
