@@ -10,7 +10,7 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 - Import ZIP packs from the iOS Files app
 - Local library with pack type, date, delete, and send-to-game actions
 - Per-pack Install button that attempts to hand ZIP files to Bloxd's pack importer
-- Injected Download & Install button beside direct Bloxdhub Workshop ZIP download links
+- Injected Download & Install button beside direct Bloxdhub Workshop ZIP downloads and code-mod panels
 - Automatic cookie cleanup on every app launch (website sign-ins may need to be repeated; local storage and cached assets are preserved)
 - WKWebView configuration tuned for touch gameplay and platform GPU acceleration
 - Session reload and keep-screen-awake controls
@@ -22,7 +22,7 @@ The Mods tab stores downloaded ZIP files in the app's Documents/Mods directory a
 
 Every saved ZIP has an Install button. It transfers the archive to a matching file input in the Bloxd game page and attempts to press an enabled Apply button. If Bloxd's importer is not open, open the relevant Shader Pack or Texture Pack import panel first and tap Install again. Bloxd still controls validation and application. The handoff is experimental: it may fail if Bloxd changes its UI or WebKit blocks programmatic file assignment. The in-app transfer is limited to 8 MB; larger ZIPs must be imported using Bloxd's own file picker.
 
-On Bloxdhub Workshop item detail pages, I-Bloxd injects a Download & Install button next to direct ZIP download links. Tapping it downloads the ZIP from Bloxdhub's media host into the local library, queues it for installation, and switches to the game. This is an app-side enhancement; it does not change Bloxdhub's website for other visitors. The button appears on pages exposing a direct .zip link.
+On Bloxdhub Workshop item detail pages, I-Bloxd injects a Download & Install button next to direct ZIP download links and beside the Get the code panel on code-based Mods. ZIP packs are downloaded from Bloxdhub's media host into the local library, queued for the game importer, and the app switches to Bloxd. For code Mods, I-Bloxd captures the code into a local .js library item, then tries to insert it into a matching Bloxd code field; if no suitable field is open, the code is copied to the iOS clipboard for pasting into the world's code editor. This is an app-side enhancement; it does not change Bloxdhub's website for other visitors.
 
 **Shader compatibility:** Bloxd shader packs require the New WebGPU Renderer and a device/browser that exposes WebGPU to the game. Bloxdhub's guide currently recommends a recent desktop Chrome or Edge; WebGPU availability in iOS WKWebView is not guaranteed. Some game modes also disable shader packs. Texture packs and other mods may use different import flows, so the generic ZIP handoff is not a promise that every Workshop item can be applied automatically.
 
