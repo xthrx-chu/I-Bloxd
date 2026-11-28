@@ -198,7 +198,8 @@ struct OptimizedWebView: UIViewRepresentable {
           return (url.hostname === 'media.bloxdhub.com' || url.hostname.endsWith('.bloxdhub.com')) &&
                  url.pathname.toLowerCase().endsWith('.zip');
         } catch (_) { return false; }
-      };      // Search only the initial document or newly-added subtrees. Re-scanning
+      };
+      // Search only the initial document or newly-added subtrees. Re-scanning
       // every Workshop link after every DOM mutation wastes main-thread time.
       const elementsMatching = (root, selector) => {
         const matches = [];
@@ -377,7 +378,8 @@ struct OptimizedWebView: UIViewRepresentable {
                     webView.configuration.userContentController.add(ruleList)
                 }
                 guard !context.coordinator.hasStartedInitialLoad else { return }
-                context.coordinator.hasStartedInitialLoad = true                let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
+                context.coordinator.hasStartedInitialLoad = true
+                let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
                 webView.load(request)
             }
         }
