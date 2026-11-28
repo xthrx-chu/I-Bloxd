@@ -36,6 +36,9 @@ struct ContentView: View {
         .tint(.cyan)
         .onAppear { UIApplication.shared.isIdleTimerDisabled = keepScreenAwake }
         .onChange(of: keepScreenAwake) { value in UIApplication.shared.isIdleTimerDisabled = value }
+        .onReceive(NotificationCenter.default.publisher(for: .ibloxdOpenGame)) { _ in
+            selectedTab = .play
+        }
     }
 }
 
