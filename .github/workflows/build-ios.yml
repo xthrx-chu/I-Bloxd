@@ -13,11 +13,6 @@ on:
 permissions:
   contents: write
 
-# New commits supersede older builds; publish an IPA only for the newest tree.
-concurrency:
-  group: ibloxd-ios-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: macos-15
