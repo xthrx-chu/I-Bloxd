@@ -640,8 +640,10 @@ struct OptimizedWebView: UIViewRepresentable {
                 configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        let isGameWebView = url.host?.lowercased() == "bloxd.io" || url.host?.lowercased().hasSuffix(".bloxd.io") == true
+        context.coordinator.isGameWebView = isGameWebView
         webView.navigationDelegate = context.coordinator
-        BloxdPackBridge.shared.attach(webView, isGame: url.host?.lowercased() == "bloxd.io" || url.host?.lowercased().hasSuffix(".bloxd.io") == true)
+        BloxdPackBridge.shared.attach(webView, isGame: isGameWebView)
         webView.uiDelegate = context.coordinator
         // The app uses an opaque black canvas; avoid an unnecessary transparent
         // WebKit compositing layer over the game and Workshop surfaces.
@@ -712,6 +714,7 @@ struct OptimizedWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
         var lastReloadToken: UUID?
         var hasStartedInitialLoad = false
+        var isGameWebView = false
         private var isRecoveringFromTerminatedContentProcess = false
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -833,9 +836,17 @@ struct OptimizedWebView: UIViewRepresentable {
             webView.reload()
         }
 
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            if isGameWebView {
+                BloxdPackBridge.shared.setGamePageReady(false)
+            }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isRecoveringFromTerminatedContentProcess = false
-            BloxdPackBridge.shared.tryDeliverPending()
+            if isGameWebView {
+                BloxdPackBridge.shared.setGamePageReady(true)
+            }
 
             // Graphics capabilities are reported by the origin-scoped user script
             // after it has checked the WebGPU adapter and texture features.
