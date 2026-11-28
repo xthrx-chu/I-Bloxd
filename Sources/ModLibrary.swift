@@ -95,6 +95,26 @@ final class ModLibraryStore: ObservableObject {
         return pack
     }
 
+    func saveCodePack(name: String, code: String, sourceURL: String? = nil) throws -> ModPack {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ModLibraryError.emptyCode }
+        try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+        let filename = "\(UUID().uuidString).js"
+        let destination = Self.directory.appendingPathComponent(filename)
+        try trimmed.write(to: destination, atomically: true, encoding: .utf8)
+        let pack = ModPack(
+            id: UUID(),
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Bloxd code mod" : name,
+            kind: .mod,
+            filename: filename,
+            dateAdded: Date(),
+            sourceURL: sourceURL
+        )
+        packs.insert(pack, at: 0)
+        try saveIndex()
+        return pack
+    }
+
     func registerDownloadedFile(at fileURL: URL, sourceURL: URL?, name: String, kind: ModKind) {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         let pack = ModPack(
@@ -128,11 +148,12 @@ final class ModLibraryStore: ObservableObject {
 }
 
 enum ModLibraryError: LocalizedError {
-    case invalidURL, notZip, badResponse(Int)
+    case invalidURL, notZip, emptyCode, badResponse(Int)
     var errorDescription: String? {
         switch self {
         case .invalidURL: return "Use a direct HTTPS ZIP download link from bloxdhub.com."
         case .notZip: return "That link did not return a ZIP pack."
+        case .emptyCode: return "Bloxdhub did not provide any mod code to save."
         case .badResponse(let code): return "The download failed (HTTP \(code))."
         }
     }
@@ -191,7 +212,7 @@ struct ModsView: View {
                                             .foregroundStyle(.tertiary)
                                     }
                                     Spacer()
-                                    if pack.fileURL.pathExtension.lowercased() == "zip" {
+                                    if ["zip", "js", "txt"].contains(pack.fileURL.pathExtension.lowercased()) {
                                         Button {
                                             do {
                                                 try BloxdPackBridge.shared.queue(pack)
