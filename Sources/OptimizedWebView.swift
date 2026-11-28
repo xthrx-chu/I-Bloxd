@@ -141,6 +141,9 @@ final class BloxdPackBridge {
               input.dispatchEvent(new Event('input', { bubbles: true }));
               input.dispatchEvent(new Event('change', { bubbles: true }));
               await new Promise(resolve => setTimeout(resolve, 650));
+              // If the importer was closed or its input was replaced during
+              // the handoff, do not click an unrelated Apply button.
+              if (!input.isConnected) return 'no-file-input';
               const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
                 .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
               if (apply) apply.click();
