@@ -379,6 +379,7 @@ struct OptimizedWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
         var lastReloadToken: UUID?
         var hasStartedInitialLoad = false
+        private var isRecoveringFromTerminatedContentProcess = false
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame else { return }
@@ -469,7 +470,17 @@ struct OptimizedWebView: UIViewRepresentable {
             activeDownloadSource = nil
         }
 
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            // iOS may terminate a WebKit content process under memory pressure.
+            // Recover once automatically; the Settings reload action remains
+            // available if the page cannot complete its recovery navigation.
+            guard !isRecoveringFromTerminatedContentProcess else { return }
+            isRecoveringFromTerminatedContentProcess = true
+            webView.reload()
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            isRecoveringFromTerminatedContentProcess = false
             BloxdPackBridge.shared.tryDeliverPending()
         }
 
