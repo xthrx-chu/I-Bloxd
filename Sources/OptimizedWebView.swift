@@ -16,11 +16,13 @@ final class BloxdPackBridge {
         let filename: String
         let codeText: String?
         let byteCount: Int
+        let generation: UInt64
     }
 
     private var pending: PendingPack?
+    private var queueGeneration: UInt64 = 0
     private var isDelivering = false
-    private let transferChunkSize = 512 * 1024
+    private let transferChunkSize = 256 * 1024
 
     func attach(_ webView: WKWebView, isGame: Bool) {
         if isGame {
@@ -30,6 +32,8 @@ final class BloxdPackBridge {
     }
 
     func queue(_ pack: ModPack) async throws {
+        queueGeneration &+= 1
+        let generation = queueGeneration
         let fileURL = pack.fileURL
         let prepared = try await Task.detached(priority: .userInitiated) {
             let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
@@ -50,7 +54,9 @@ final class BloxdPackBridge {
             }
             return (codeText, fileSize)
         }.value
-        pending = PendingPack(fileURL: fileURL, filename: fileURL.lastPathComponent, codeText: prepared.0, byteCount: prepared.1)
+        // A slower older preparation must never replace a newer queued pack.
+        guard generation == queueGeneration else { return }
+        pending = PendingPack(fileURL: fileURL, filename: fileURL.lastPathComponent, codeText: prepared.0, byteCount: prepared.1, generation: generation)
         tryDeliverPending()
     }
 
@@ -58,13 +64,13 @@ final class BloxdPackBridge {
         guard let webView = gameWebView, let pack = pending, !isDelivering else { return }
         isDelivering = true
         if let code = pack.codeText {
-            deliverCode(code, to: webView)
+            deliverCode(code, to: webView, generation: pack.generation)
         } else {
             beginZIPTransfer(pack, to: webView)
         }
     }
 
-    private func deliverCode(_ code: String, to webView: WKWebView) {
+    private func deliverCode(_ code: String, to webView: WKWebView, generation: UInt64) {
         UIPasteboard.general.string = code
         let codeJSON = (try? JSONSerialization.data(withJSONObject: code, options: [.fragmentsAllowed]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
@@ -89,6 +95,10 @@ final class BloxdPackBridge {
             Task { @MainActor in
                 guard let self else { return }
                 self.isDelivering = false
+                guard self.pending?.generation == generation else {
+                    self.tryDeliverPending()
+                    return
+                }
                 if error == nil, let result = result as? String, result == "code-inserted" || result == "code-copied" {
                     self.pending = nil
                     ModLibraryStore.shared.statusMessage = result == "code-inserted"
@@ -172,7 +182,7 @@ final class BloxdPackBridge {
                             }
                             if nextOffset >= totalSize {
                                 try? handle.close()
-                                self.finishZIPTransfer(webView)
+                                self.finishZIPTransfer(webView, generation: pack.generation)
                             } else {
                                 self.readAndSendNextChunk(handle, offset: nextOffset, totalSize: totalSize, webView: webView)
                             }
@@ -190,7 +200,7 @@ final class BloxdPackBridge {
         }
     }
 
-    private func finishZIPTransfer(_ webView: WKWebView) {
+    private func finishZIPTransfer(_ webView: WKWebView, generation: UInt64) {
         let script = """
         (() => {
           const transfer = window.__ibloxdPackTransfer;
@@ -225,6 +235,10 @@ final class BloxdPackBridge {
             Task { @MainActor in
                 guard let self else { return }
                 self.isDelivering = false
+                guard self.pending?.generation == generation else {
+                    self.tryDeliverPending()
+                    return
+                }
                 if error == nil, let result = result as? String, result == "file-sent" {
                     self.pending = nil
                     ModLibraryStore.shared.statusMessage = "The pack was sent to Bloxd. If the game shows an Apply button, check that it completed."
