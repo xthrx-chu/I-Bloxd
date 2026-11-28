@@ -9,7 +9,6 @@ struct ContentView: View {
     @State private var selectedTab: ClientTab = .home
     @State private var reloadToken = UUID()
     @State private var hasOpenedGame = false
-    @State private var hasOpenedShop = false
     @StateObject private var modLibrary = ModLibraryStore.shared
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
 
@@ -23,7 +22,7 @@ struct ContentView: View {
                 .tabItem { Label("Play", systemImage: "gamecontroller.fill") }
                 .tag(ClientTab.play)
 
-            ShopView(isLoaded: hasOpenedShop)
+            ShopView(isLoaded: selectedTab == .shop)
                 .tabItem { Label("Shop", systemImage: "bag.fill") }
                 .tag(ClientTab.shop)
 
@@ -47,7 +46,6 @@ struct ContentView: View {
         .onChange(of: selectedTab) { tab in
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && tab == .play
             if tab == .play { hasOpenedGame = true }
-            if tab == .shop { hasOpenedShop = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: .ibloxdOpenGame)) { _ in
             selectedTab = .play
