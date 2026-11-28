@@ -58,8 +58,12 @@ final class BloxdPackBridge {
                     self.pending = (base64, filename)
                     self.pendingPack = nil
                 } catch {
-                    ModLibraryStore.shared.statusMessage = error.localizedDescription
-                    self.pendingPack = nil
+                    // Do not let a failed stale preparation discard a newer
+                    // pack that was queued while this file was being read.
+                    if self.pendingPack?.fileURL == fileURL {
+                        ModLibraryStore.shared.statusMessage = error.localizedDescription
+                        self.pendingPack = nil
+                    }
                 }
                 self.isPreparingPack = false
                 self.tryDeliverPending()
