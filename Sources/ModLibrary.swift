@@ -81,8 +81,25 @@ final class ModLibraryStore: ObservableObject {
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw ModLibraryError.badResponse(http.statusCode)
         }
+        guard let finalURL = response.url,
+              let finalHost = finalURL.host?.lowercased(),
+              finalURL.scheme?.lowercased() == "https",
+              finalHost == "bloxdhub.com" || finalHost.hasSuffix(".bloxdhub.com") else {
+            throw ModLibraryError.invalidURL
+        }
+        let attributes = try FileManager.default.attributesOfItem(atPath: temporaryURL.path)
+        let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        guard fileSize > 0, fileSize <= 50 * 1024 * 1024 else {
+            throw fileSize > 50 * 1024 * 1024 ? ModLibraryError.tooLarge : ModLibraryError.notZip
+        }
+        let handle = try FileHandle(forReadingFrom: temporaryURL)
+        let signature = try handle.read(upToCount: 4) ?? Data()
+        try handle.close()
+        guard signature.count >= 4, signature[0] == 0x50, signature[1] == 0x4B else {
+            throw ModLibraryError.notZip
+        }
         guard response.mimeType == "application/zip" || response.mimeType == "application/octet-stream" ||
-              url.pathExtension.lowercased() == "zip" else {
+              finalURL.pathExtension.lowercased() == "zip" else {
             throw ModLibraryError.notZip
         }
         let filename = "\(UUID().uuidString).zip"
@@ -148,12 +165,13 @@ final class ModLibraryStore: ObservableObject {
 }
 
 enum ModLibraryError: LocalizedError {
-    case invalidURL, notZip, emptyCode, badResponse(Int)
+    case invalidURL, notZip, emptyCode, tooLarge, badResponse(Int)
     var errorDescription: String? {
         switch self {
         case .invalidURL: return "Use a direct HTTPS ZIP download link from bloxdhub.com."
         case .notZip: return "That link did not return a ZIP pack."
         case .emptyCode: return "Bloxdhub did not provide any mod code to save."
+        case .tooLarge: return "The download is larger than the 50 MB library limit."
         case .badResponse(let code): return "The download failed (HTTP \(code))."
         }
     }
