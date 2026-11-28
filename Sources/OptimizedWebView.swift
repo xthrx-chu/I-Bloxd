@@ -182,10 +182,12 @@ struct OptimizedWebView: UIViewRepresentable {
           button.textContent = 'Preparing mod…';
           const extractCode = () => {
             const panel = heading.closest('section') || heading.parentElement?.parentElement || document;
-            const values = Array.from(panel.querySelectorAll('pre,code,textarea,[data-code]'))
+            const collect = root => Array.from(root.querySelectorAll('pre,code,textarea,[data-code]'))
               .map(el => el.value || el.innerText || el.textContent || '')
               .map(value => value.trim())
               .filter(value => value.length > 40);
+            const localValues = collect(panel);
+            const values = localValues.length ? localValues : collect(document);
             return values.sort((a, b) => b.length - a.length)[0] || '';
           };
           const sendCode = () => {
