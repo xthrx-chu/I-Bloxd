@@ -68,10 +68,13 @@ final class BloxdPackBridge {
                     guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
                         throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
                     }
+                    let code: String?
                     if ["js", "txt"].contains(pack.fileURL.pathExtension.lowercased()) {
-                        return (try String(contentsOf: pack.fileURL, encoding: .utf8), fileSize)
+                        code = try String(contentsOf: pack.fileURL, encoding: .utf8)
+                    } else {
+                        code = nil
                     }
-                    return (nil as String?, fileSize)
+                    return (code, fileSize)
                 }.value
 
                 self.isPreparingPack = false
