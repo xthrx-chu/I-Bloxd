@@ -18,6 +18,10 @@ final class BloxdPackBridge {
     private var activeTransferFileURL: URL?
     private let transferChunkSize = 512 * 1024
 
+    private func isCodeFile(_ url: URL) -> Bool {
+        ["js", "txt"].contains(url.pathExtension.lowercased())
+    }
+
     func setImporterReady(_ ready: Bool) {
         importerReady = ready
         guard !ready else {
@@ -53,10 +57,12 @@ final class BloxdPackBridge {
 
     func tryDeliverPending() {
         guard let webView = gameWebView,
-              importerReady,
               let pack = pendingPack,
               !isPreparingPack,
               !isDeliveringPack else { return }
+        // Code mods are inserted into a text field and do not need the ZIP
+        // file picker to be open.
+        guard isCodeFile(pack.fileURL) || importerReady else { return }
 
         isPreparingPack = true
         Task { [weak self] in
@@ -69,7 +75,7 @@ final class BloxdPackBridge {
                         throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
                     }
                     let code: String?
-                    if ["js", "txt"].contains(pack.fileURL.pathExtension.lowercased()) {
+                    if self.isCodeFile(pack.fileURL) {
                         code = try String(contentsOf: pack.fileURL, encoding: .utf8)
                     } else {
                         code = nil
@@ -78,7 +84,7 @@ final class BloxdPackBridge {
                 }.value
 
                 self.isPreparingPack = false
-                guard self.importerReady else { return }
+                guard self.isCodeFile(pack.fileURL) || self.importerReady else { return }
                 guard self.pendingPack?.fileURL == pack.fileURL else {
                     self.tryDeliverPending()
                     return
