@@ -77,7 +77,7 @@ final class BloxdPackBridge {
                         self.tryDeliverPending()
                         return
                     }
-                    if self.isCodePack(filename) || self.importerReady {
+                    if self.isCodeFile(filename) || self.importerReady {
                         self.pending = (payload, filename)
                     }
                 } catch {
