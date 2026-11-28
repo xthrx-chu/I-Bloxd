@@ -402,10 +402,23 @@ struct OptimizedWebView: UIViewRepresentable {
       let enhancementScheduled = false;
       const flushEnhancements = () => {
         enhancementScheduled = false;
-        for (const node of pendingNodes) {
-          if (node.isConnected) enhanceSubtree(node);
-        }
+        const roots = Array.from(pendingNodes);
         pendingNodes.clear();
+        const rootSet = new Set(roots);
+        for (const node of roots) {
+          // If an inserted ancestor is already queued, its subtree scan will
+          // include this node. Skip the nested scan to avoid duplicate work.
+          let ancestor = node.parentElement;
+          let covered = false;
+          while (ancestor) {
+            if (rootSet.has(ancestor)) {
+              covered = true;
+              break;
+            }
+            ancestor = ancestor.parentElement;
+          }
+          if (!covered && node.isConnected) enhanceSubtree(node);
+        }
       };
       new MutationObserver(records => {
         for (const record of records) {
