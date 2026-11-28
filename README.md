@@ -67,9 +67,9 @@ The app uses the system URL cache policy rather than forcing stale cached game d
 
 Actual WebGL/WebGPU features, memory ceilings, and frame rate depend on the iOS version, device GPU, signing entitlements, and Bloxd's current renderer. I-Bloxd cannot safely force a higher game frame rate or override WebKit/iOS memory policy. Graphics quality and frame-rate options remain controlled by Bloxd's in-game settings.
 
-## Automatic cookie cleanup
+## Session persistence
 
-On every app launch, before either embedded website is loaded, I-Bloxd deletes cookies from its shared WebKit website data store. This can sign users out of Bloxd/Bloxdhub when those services rely on cookies. Local storage and cached website assets are intentionally preserved.
+I-Bloxd preserves the shared WebKit website data store between launches. Bloxd and Bloxdhub sign-in cookies, local storage, and cached assets are not cleared at startup, avoiding forced sign-ins and unnecessary startup work. Users can still sign out through the websites' own account controls.
 
 ## Ad filtering
 
