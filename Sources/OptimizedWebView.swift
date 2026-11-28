@@ -252,6 +252,38 @@ final class BloxdPackBridge {
     }
 }
 
+@MainActor
+final class GraphicsCapabilityStore: ObservableObject {
+    static let shared = GraphicsCapabilityStore()
+
+    @Published var webGPUStatus = "Open Play to check"
+    @Published var webGLStatus = "Open Play to check"
+    @Published var textureFormatsStatus = "Open Play to check"
+
+    func update(_ report: [String: Any]) {
+        let hasWebGPU = report["webgpu"] as? Bool ?? false
+        let hasWebGL2 = report["webgl2"] as? Bool ?? false
+        let formats = report["compressedTextureFormats"] as? [String] ?? []
+
+        if let adapterAvailable = report["adapterAvailable"] as? Bool {
+            webGPUStatus = adapterAvailable
+                ? "WebGPU adapter available"
+                : "WebGPU API exposed, but no adapter is available"
+        } else {
+            webGPUStatus = hasWebGPU
+                ? "WebGPU API exposed; checking adapter"
+                : "WebGPU API unavailable"
+        }
+        webGLStatus = hasWebGL2 ? "WebGL 2 available" : "WebGL 2 unavailable"
+        let formatSummary = formats.isEmpty
+            ? "No compressed texture formats reported"
+            : formats.joined(separator: ", ").uppercased()
+        let maxTextureDimension = report["maxTextureDimension2D"] as? Int
+        let textureLimit = maxTextureDimension.map { " · max 2D texture: \($0) px" } ?? ""
+        textureFormatsStatus = formatSummary + textureLimit
+    }
+}
+
 /// WKWebView wrapper with a conservative third-party ad-network content blocker.
 /// The filter targets known advertising hosts; it does not rewrite Bloxd game code
 /// or block the first-party Bloxd domains.
@@ -265,35 +297,79 @@ struct OptimizedWebView: UIViewRepresentable {
     private static let bloxdhubInstallScript = """
     (() => {
       if (location.hostname === 'bloxd.io' || location.hostname.endsWith('.bloxd.io')) {
-        // Inspect mutation records rather than repeatedly querying the entire
-        // game DOM on a timer while gameplay is active.
+        // Probe the real WebGPU adapter without creating a device or compiling
+        // a competing shader pipeline. This reports texture support without
+        // allocating GPU resources during the game's startup path.
+        const reportGraphics = async () => {
+          const gl = document.createElement('canvas').getContext('webgl2');
+          const compressedTextureFormats = gl
+            ? (gl.getSupportedExtensions() || []).filter(name => /compressed_texture/i.test(name))
+            : [];
+          // This is a detached diagnostic canvas, not the game's renderer.
+          // Explicitly release its temporary WebGL context after reading caps.
+          gl?.getExtension('WEBGL_lose_context')?.loseContext();
+          if (!navigator.gpu) {
+            window.webkit.messageHandlers.bloxdGraphics.postMessage({
+              webgpu: false,
+              webgl2: Boolean(gl),
+              compressedTextureFormats
+            });
+            return;
+          }
+          try {
+            const adapter = await navigator.gpu.requestAdapter();
+            const adapterFeatures = adapter
+              ? Array.from(adapter.features).filter(name => name.startsWith('texture-compression-'))
+              : [];
+            window.webkit.messageHandlers.bloxdGraphics.postMessage({
+              webgpu: true,
+              adapterAvailable: Boolean(adapter),
+              webgl2: Boolean(gl),
+              compressedTextureFormats: [...compressedTextureFormats, ...adapterFeatures],
+              maxTextureDimension2D: adapter?.limits?.maxTextureDimension2D ?? null
+            });
+          } catch (_) {
+            window.webkit.messageHandlers.bloxdGraphics.postMessage({
+              webgpu: true,
+              adapterAvailable: false,
+              webgl2: Boolean(gl),
+              compressedTextureFormats
+            });
+          }
+        };
+        // Defer capability probing until the browser is idle so the
+        // temporary WebGL context and adapter query do not compete with the
+        // game's initial renderer and texture startup work.
+        const scheduleGraphicsProbe = window.requestIdleCallback
+          ? callback => window.requestIdleCallback(callback, { timeout: 5000 })
+          : callback => window.setTimeout(callback, 1500);
+        scheduleGraphicsProbe(() => { void reportGraphics(); });
+
+        // Avoid a subtree-wide MutationObserver on the live game canvas.
+        // Bloxd updates its DOM frequently during play; checking only after a
+        // user click keeps pack-import detection off the animation hot path.
         const selector = 'input[type="file"]:not(:disabled)';
-        let importerPresent = Boolean(document.querySelector(selector));
         const announceImporter = () => {
-          window.webkit.messageHandlers.bloxdPackRetry.postMessage('retry');
+          window.webkit.messageHandlers.bloxdPackRetry.postMessage(
+            document.querySelector(selector) ? 'open' : 'closed'
+          );
         };
-        if (importerPresent) announceImporter();
-        const containsImporter = node => {
-          if (!node || node.nodeType !== 1) return false;
-          return Boolean(node.matches?.(selector) || node.querySelector?.(selector));
-        };
-        new MutationObserver(records => {
-          let importerRemoved = false;
-          let importerAdded = false;
-          for (const record of records) {
-            for (const node of record.removedNodes) {
-              if (containsImporter(node)) importerRemoved = true;
-            }
-            for (const node of record.addedNodes) {
-              if (containsImporter(node)) importerAdded = true;
-            }
-          }
-          if (importerRemoved) importerPresent = false;
-          if (importerAdded && !importerPresent) {
-            importerPresent = true;
-            announceImporter();
-          }
-        }).observe(document.documentElement, { childList: true, subtree: true });
+        if (document.querySelector(selector)) announceImporter();
+        document.addEventListener('click', event => {
+          const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+          const action = target?.closest('button,[role="button"],label,[data-testid]');
+          if (!action) return;
+          const label = [
+            action.textContent,
+            action.getAttribute('aria-label'),
+            action.getAttribute('title'),
+            action.getAttribute('data-testid')
+          ].filter(Boolean).join(' ').toLowerCase();
+          // Ignore normal gameplay taps. Only inspect the importer after a
+          // control whose label suggests opening a pack/upload workflow.
+          if (!/(import|shader|texture|pack|upload|browse)/.test(label)) return;
+          requestAnimationFrame(announceImporter);
+        }, { capture: true, passive: true });
         return;
       }
       if (!(location.hostname === 'bloxdhub.com' || location.hostname.endsWith('.bloxdhub.com'))) return;
@@ -453,6 +529,7 @@ struct OptimizedWebView: UIViewRepresentable {
 
         configuration.userContentController.add(context.coordinator, name: "bloxdPackInstall")
         configuration.userContentController.add(context.coordinator, name: "bloxdPackRetry")
+        configuration.userContentController.add(context.coordinator, name: "bloxdGraphics")
         configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -535,6 +612,13 @@ struct OptimizedWebView: UIViewRepresentable {
             if message.name == "bloxdPackRetry" {
                 guard host == "bloxd.io" || host.hasSuffix(".bloxd.io") else { return }
                 Task { @MainActor in BloxdPackBridge.shared.tryDeliverPending() }
+                return
+            }
+
+            if message.name == "bloxdGraphics" {
+                guard host == "bloxd.io" || host.hasSuffix(".bloxd.io"),
+                      let report = message.body as? [String: Any] else { return }
+                Task { @MainActor in GraphicsCapabilityStore.shared.update(report) }
                 return
             }
             guard message.name == "bloxdPackInstall",
