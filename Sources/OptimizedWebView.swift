@@ -605,7 +605,8 @@ struct OptimizedWebView: UIViewRepresentable {
                     webView.configuration.userContentController.add(ruleList)
                 }
                 guard !context.coordinator.hasStartedInitialLoad else { return }
-                context.coordinator.hasStartedInitialLoad = true                let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
+                context.coordinator.hasStartedInitialLoad = true
+                let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
                 webView.load(request)
             }
         }
