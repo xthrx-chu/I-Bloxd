@@ -126,6 +126,11 @@ final class BloxdPackBridge {
         webView.evaluateJavaScript(startScript) { [weak self] _, error in
             Task { @MainActor in
                 guard let self else { return }
+                guard self.pending?.generation == pack.generation else {
+                    self.isDelivering = false
+                    self.tryDeliverPending()
+                    return
+                }
                 guard error == nil else {
                     self.isDelivering = false
                     ModLibraryStore.shared.statusMessage = "Could not prepare the pack transfer. The ZIP remains saved in Mods."
@@ -133,7 +138,7 @@ final class BloxdPackBridge {
                 }
                 do {
                     let handle = try FileHandle(forReadingFrom: pack.fileURL)
-                    self.readAndSendNextChunk(handle, offset: 0, totalSize: pack.byteCount, webView: webView)
+                    self.readAndSendNextChunk(handle, offset: 0, totalSize: pack.byteCount, webView: webView, generation: pack.generation)
                 } catch {
                     self.isDelivering = false
                     ModLibraryStore.shared.statusMessage = "Could not read the saved pack: \(error.localizedDescription)"
@@ -142,7 +147,13 @@ final class BloxdPackBridge {
         }
     }
 
-    private func readAndSendNextChunk(_ handle: FileHandle, offset: Int, totalSize: Int, webView: WKWebView) {
+    private func readAndSendNextChunk(_ handle: FileHandle, offset: Int, totalSize: Int, webView: WKWebView, generation: UInt64) {
+        guard pending?.generation == generation else {
+            try? handle.close()
+            isDelivering = false
+            tryDeliverPending()
+            return
+        }
         let chunkSize = transferChunkSize
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
@@ -151,8 +162,13 @@ final class BloxdPackBridge {
                     try? handle.close()
                     DispatchQueue.main.async { webView.evaluateJavaScript("delete window.__ibloxdPackTransfer") }
                     Task { @MainActor in
-                        self?.isDelivering = false
-                        ModLibraryStore.shared.statusMessage = "The pack file ended before the transfer completed. It remains saved in Mods."
+                        guard let self else { return }
+                        self.isDelivering = false
+                        if self.pending?.generation != generation {
+                            self.tryDeliverPending()
+                        } else {
+                            ModLibraryStore.shared.statusMessage = "The pack file ended before the transfer completed. It remains saved in Mods."
+                        }
                     }
                     return
                 }
@@ -173,6 +189,13 @@ final class BloxdPackBridge {
                     webView.evaluateJavaScript(chunkScript) { [weak self] result, error in
                         Task { @MainActor in
                             guard let self else { try? handle.close(); return }
+                            guard self.pending?.generation == generation else {
+                                try? handle.close()
+                                webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
+                                self.isDelivering = false
+                                self.tryDeliverPending()
+                                return
+                            }
                             guard error == nil, (result as? Bool) == true else {
                                 try? handle.close()
                                 webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
@@ -184,7 +207,7 @@ final class BloxdPackBridge {
                                 try? handle.close()
                                 self.finishZIPTransfer(webView, generation: pack.generation)
                             } else {
-                                self.readAndSendNextChunk(handle, offset: nextOffset, totalSize: totalSize, webView: webView)
+                                self.readAndSendNextChunk(handle, offset: nextOffset, totalSize: totalSize, webView: webView, generation: generation)
                             }
                         }
                     }
@@ -193,8 +216,13 @@ final class BloxdPackBridge {
                 try? handle.close()
                 DispatchQueue.main.async { webView.evaluateJavaScript("delete window.__ibloxdPackTransfer") }
                 Task { @MainActor in
-                    self?.isDelivering = false
-                    ModLibraryStore.shared.statusMessage = "The pack transfer failed: \(error.localizedDescription)"
+                    guard let self else { return }
+                    self.isDelivering = false
+                    if self.pending?.generation != generation {
+                        self.tryDeliverPending()
+                    } else {
+                        ModLibraryStore.shared.statusMessage = "The pack transfer failed: \(error.localizedDescription)"
+                    }
                 }
             }
         }
