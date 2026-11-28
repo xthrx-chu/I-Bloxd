@@ -228,7 +228,7 @@ struct SettingsView: View {
                     Label(graphicsDiagnostics.webGPUStatus, systemImage: "cube.transparent")
                     Label(graphicsDiagnostics.webGLStatus, systemImage: "viewfinder")
                     Label(graphicsDiagnostics.textureFormatsStatus, systemImage: "square.3.layers.3d")
-                    Text("Shader packs that use WebGPU need the API to be exposed by this WKWebView and the Bloxd New WebGPU Renderer enabled. Texture compression support varies by device and renderer. These readings are capability checks, not a guarantee that every pack is compatible.")
+                    Text("WebGPU shader packs need an available GPU adapter and the Bloxd New WebGPU Renderer enabled. The diagnostics report WebGL 2, supported compressed-texture features and the adapter's texture-size limit where available. Bloxd and each pack still control actual compatibility and loading.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
