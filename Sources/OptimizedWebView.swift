@@ -10,24 +10,20 @@ extension Notification.Name {
 final class BloxdPackBridge {
     static let shared = BloxdPackBridge()
     private weak var gameWebView: WKWebView?
-    // Keep only a file URL while the game is not ready. Base64 expands a ZIP
-    // by roughly one third, so retaining it during tab switches needlessly
-    // increases the app's resident memory footprint.
-    private var pendingPack: (fileURL: URL, filename: String)?
-    private var pending: (payload: String, filename: String)?
-    private var isPreparingPack = false
-    private var importerReady = false
 
-    func setImporterReady(_ ready: Bool) {
-        importerReady = ready
-        if !ready {
-            // Release expanded ZIP/text payloads while the importer is closed.
-            // The original pack remains on disk and can be prepared on demand.
-            pending = nil
-        } else {
-            tryDeliverPending()
-        }
+    private struct PendingPack {
+        let fileURL: URL
+        let filename: String
+        let codeText: String?
+        let byteCount: Int
+        let generation: UInt64
     }
+
+    private var pending: PendingPack?
+    private var queueGeneration: UInt64 = 0
+    private var importerReady = false
+    private var isDelivering = false
+    private let transferChunkSize = 256 * 1024
 
     func attach(_ webView: WKWebView, isGame: Bool) {
         if isGame {
@@ -36,144 +32,267 @@ final class BloxdPackBridge {
         }
     }
 
+    func setImporterReady(_ ready: Bool) {
+        importerReady = ready
+        if ready { tryDeliverPending() }
+    }
+
     func queue(_ pack: ModPack) async throws {
-        pendingPack = (pack.fileURL, pack.fileURL.lastPathComponent)
-        pending = nil
+        queueGeneration &+= 1
+        let generation = queueGeneration
+        let fileURL = pack.fileURL
+        let prepared = try await Task.detached(priority: .userInitiated) {
+            let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+            let fileSize = Int((attributes[.size] as? NSNumber)?.int64Value ?? 0)
+            guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
+                throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
+            }
+            let isCode = ["js", "txt"].contains(fileURL.pathExtension.lowercased())
+            let codeText: String?
+            if isCode {
+                let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
+                guard let text = String(data: data, encoding: .utf8) else {
+                    throw NSError(domain: "I-Bloxd", code: 2, userInfo: [NSLocalizedDescriptionKey: "This code pack is not valid UTF-8 text."])
+                }
+                codeText = text
+            } else {
+                codeText = nil
+            }
+            return (codeText, fileSize)
+        }.value
+        // A slower older preparation must never replace a newer queued pack.
+        guard generation == queueGeneration else { return }
+        pending = PendingPack(fileURL: fileURL, filename: fileURL.lastPathComponent, codeText: prepared.0, byteCount: prepared.1, generation: generation)
         tryDeliverPending()
     }
 
     func tryDeliverPending() {
-        guard let webView = gameWebView, importerReady else { return }
-        if pending == nil {
-            guard let pack = pendingPack, !isPreparingPack else { return }
-            isPreparingPack = true
-            let fileURL = pack.fileURL
-            let filename = pack.filename
-            // Defer disk reads and base64 expansion until the game WebView is
-            // attached, and perform both off the main thread.
-            Task {
-                do {
-                    let payload = try await Task.detached(priority: .userInitiated) {
-                        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
-                        let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-                        guard fileSize > 0, fileSize <= 8 * 1024 * 1024 else {
-                            throw NSError(domain: "I-Bloxd", code: 1, userInfo: [NSLocalizedDescriptionKey: "This file is empty or larger than the 8 MB in-app install limit. Open Bloxd's own file picker to import larger packs."])
-                        }
-                        if ["js", "txt"].contains(fileURL.pathExtension.lowercased()) {
-                            return try String(contentsOf: fileURL, encoding: .utf8)
-                        }
-                        let data = try Data(contentsOf: fileURL, options: [.mappedIfSafe])
-                        return data.base64EncodedString()
-                    }.value
-                    guard self.pendingPack?.fileURL == fileURL else {
-                        self.isPreparingPack = false
+        guard let webView = gameWebView, let pack = pending, !isDelivering else { return }
+        isDelivering = true
+        if let code = pack.codeText {
+            deliverCode(code, to: webView, generation: pack.generation)
+        } else {
+            guard importerReady else {
+                isDelivering = false
+                return
+            }
+            beginZIPTransfer(pack, to: webView)
+        }
+    }
+
+    private func deliverCode(_ code: String, to webView: WKWebView, generation: UInt64) {
+        UIPasteboard.general.string = code
+        let codeJSON = (try? JSONSerialization.data(withJSONObject: code, options: [.fragmentsAllowed]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
+        let script = """
+        (() => {
+          const code = \(codeJSON);
+          const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
+          const target = fields.find(el => /world.?code|code/i.test([el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' '))) ||
+                         (document.querySelectorAll('textarea').length === 1 ? document.querySelector('textarea') : null);
+          if (!target) return 'code-copied';
+          if (target.isContentEditable) target.textContent = code;
+          else {
+            const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value')?.set;
+            if (setter) setter.call(target, code); else target.value = code;
+          }
+          target.dispatchEvent(new Event('input', { bubbles: true }));
+          target.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'code-inserted';
+        })();
+        """
+        webView.evaluateJavaScript(script) { [weak self] result, error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isDelivering = false
+                guard self.pending?.generation == generation else {
+                    self.tryDeliverPending()
+                    return
+                }
+                if error == nil, let result = result as? String, result == "code-inserted" || result == "code-copied" {
+                    self.pending = nil
+                    ModLibraryStore.shared.statusMessage = result == "code-inserted"
+                        ? "The mod code was inserted into Bloxd's code field. Review it and save the world."
+                        : "The mod code was copied. Paste it into Bloxd's world-code editor."
+                } else {
+                    ModLibraryStore.shared.statusMessage = "Bloxd could not accept the code automatically. The item remains saved in Mods."
+                }
+            }
+        }
+    }
+
+    private func beginZIPTransfer(_ pack: PendingPack, to webView: WKWebView) {
+        let filenameJSON = (try? JSONSerialization.data(withJSONObject: pack.filename, options: [.fragmentsAllowed]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "\"pack.zip\""
+        let startScript = """
+        (() => {
+          window.__ibloxdPackTransfer = {
+            bytes: new Uint8Array(\(pack.byteCount)),
+            filename: \(filenameJSON)
+          };
+          return true;
+        })();
+        """
+        webView.evaluateJavaScript(startScript) { [weak self] _, error in
+            Task { @MainActor in
+                guard let self else { return }
+                guard self.pending?.generation == pack.generation else {
+                    self.isDelivering = false
+                    self.tryDeliverPending()
+                    return
+                }
+                guard error == nil else {
+                    self.isDelivering = false
+                    if self.pending?.generation != pack.generation {
                         self.tryDeliverPending()
-                        return
+                    } else {
+                        ModLibraryStore.shared.statusMessage = "Could not prepare the pack transfer. The ZIP remains saved in Mods."
                     }
-                    if self.importerReady {
-                        self.pending = (payload, filename)
-                    }
+                    return
+                }
+                do {
+                    let handle = try FileHandle(forReadingFrom: pack.fileURL)
+                    self.readAndSendNextChunk(handle, offset: 0, totalSize: pack.byteCount, webView: webView, generation: pack.generation)
                 } catch {
-                    // A failed older read must not discard a newer pack queued
-                    // while that read was in progress.
-                    if self.pendingPack?.fileURL == fileURL {
-                        ModLibraryStore.shared.statusMessage = error.localizedDescription
-                        self.pendingPack = nil
+                    self.isDelivering = false
+                    if self.pending?.generation != pack.generation {
+                        self.tryDeliverPending()
+                    } else {
+                        ModLibraryStore.shared.statusMessage = "Could not read the saved pack: \(error.localizedDescription)"
                     }
                 }
-                self.isPreparingPack = false
-                self.tryDeliverPending()
             }
+        }
+    }
+
+    private func readAndSendNextChunk(_ handle: FileHandle, offset: Int, totalSize: Int, webView: WKWebView, generation: UInt64) {
+        guard pending?.generation == generation else {
+            try? handle.close()
+            isDelivering = false
+            tryDeliverPending()
             return
         }
-        guard let pending else { return }
-        let isCodePack = ["js", "txt"].contains((pending.filename as NSString).pathExtension.lowercased())
-        let payload = pending.payload
-        let filename = pending.filename
-        let script: String
-
-        if isCodePack {
-            script = """
-            const code = payload;
-            const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
-            const target = fields.find(el => /world.?code|code/i.test([el.placeholder, el.getAttribute('aria-label'), el.name, el.id].join(' '))) ||
-                           (document.querySelectorAll('textarea').length === 1 ? document.querySelector('textarea') : null);
-            if (!target) return 'code-copied';
-            if (target.isContentEditable) target.textContent = code;
-            else {
-              const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value')?.set;
-              if (setter) setter.call(target, code); else target.value = code;
-            }
-            target.dispatchEvent(new Event('input', { bubbles: true }));
-            target.dispatchEvent(new Event('change', { bubbles: true }));
-            return 'code-inserted';
-            """
-        } else {
-            script = """
-            // Decode bounded slices to avoid a single full-size atob string
-            // and a second equally large typed array living at peak together.
-            const parts = [];
-            const chunkSize = 64 * 1024; // divisible by four for base64
-            for (let offset = 0; offset < payload.length; offset += chunkSize) {
-              const raw = atob(payload.slice(offset, offset + chunkSize));
-              const bytes = new Uint8Array(raw.length);
-              for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-              parts.push(bytes);
-            }
-            const file = new File(parts, filename, { type: 'application/zip' });
-            const transfer = new DataTransfer();
-            transfer.items.add(file);
-            const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
-            const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
-            if (!input) return 'no-file-input';
-            try {
-              input.files = transfer.files;
-              input.dispatchEvent(new Event('input', { bubbles: true }));
-              input.dispatchEvent(new Event('change', { bubbles: true }));
-              setTimeout(() => {
-                const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
-                  .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
-                if (apply) apply.click();
-              }, 650);
-              return 'file-sent';
-            } catch (error) {
-              return 'file-transfer-blocked';
-            }
-            """
-        }
-
-        // Pass large pack payloads as WebKit arguments instead of interpolating
-        // them into a giant JavaScript source string. This avoids an extra
-        // source-string copy and keeps filenames/code safely escaped.
-        Task { @MainActor in
+        let chunkSize = transferChunkSize
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
-                let result = try await webView.callAsyncJavaScript(
-                    script,
-                    arguments: ["payload": payload, "filename": filename],
-                    in: nil,
-                    contentWorld: .page
-                )
-                if let result = result as? String, result == "file-sent" {
+                let chunk = try handle.read(upToCount: min(chunkSize, totalSize - offset)) ?? Data()
+                guard !chunk.isEmpty else {
+                    try? handle.close()
+                    DispatchQueue.main.async { webView.evaluateJavaScript("delete window.__ibloxdPackTransfer") }
+                    Task { @MainActor in
+                        guard let self else { return }
+                        self.isDelivering = false
+                        if self.pending?.generation != generation {
+                            self.tryDeliverPending()
+                        } else {
+                            ModLibraryStore.shared.statusMessage = "The pack file ended before the transfer completed. It remains saved in Mods."
+                        }
+                    }
+                    return
+                }
+                let base64 = chunk.base64EncodedString()
+                let nextOffset = offset + chunk.count
+                let chunkScript = """
+                (() => {
+                  const transfer = window.__ibloxdPackTransfer;
+                  if (!transfer) return false;
+                  const raw = atob('\(base64)');
+                  const bytes = new Uint8Array(raw.length);
+                  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+                  transfer.bytes.set(bytes, \(offset));
+                  return true;
+                })();
+                """
+                DispatchQueue.main.async {
+                    webView.evaluateJavaScript(chunkScript) { [weak self] result, error in
+                        Task { @MainActor in
+                            guard let self else { try? handle.close(); return }
+                            guard self.pending?.generation == generation else {
+                                try? handle.close()
+                                webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
+                                self.isDelivering = false
+                                self.tryDeliverPending()
+                                return
+                            }
+                            guard error == nil, (result as? Bool) == true else {
+                                try? handle.close()
+                                webView.evaluateJavaScript("delete window.__ibloxdPackTransfer")
+                                self.isDelivering = false
+                                ModLibraryStore.shared.statusMessage = "The pack transfer was interrupted. The ZIP remains saved in Mods; tap Install to retry."
+                                return
+                            }
+                            if nextOffset >= totalSize {
+                                try? handle.close()
+                                self.finishZIPTransfer(webView, generation: generation)
+                            } else {
+                                self.readAndSendNextChunk(handle, offset: nextOffset, totalSize: totalSize, webView: webView, generation: generation)
+                            }
+                        }
+                    }
+                }
+            } catch {
+                try? handle.close()
+                DispatchQueue.main.async { webView.evaluateJavaScript("delete window.__ibloxdPackTransfer") }
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.isDelivering = false
+                    if self.pending?.generation != generation {
+                        self.tryDeliverPending()
+                    } else {
+                        ModLibraryStore.shared.statusMessage = "The pack transfer failed: \(error.localizedDescription)"
+                    }
+                }
+            }
+        }
+    }
+
+    private func finishZIPTransfer(_ webView: WKWebView, generation: UInt64) {
+        let script = """
+        (() => {
+          const transfer = window.__ibloxdPackTransfer;
+          if (!transfer) return 'transfer-missing';
+          const file = new File([transfer.bytes], transfer.filename, { type: 'application/zip' });
+          const data = new DataTransfer();
+          data.items.add(file);
+          const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
+          const input = inputs.find(el => /zip/i.test(el.accept || '') || /zip/i.test(el.getAttribute('aria-label') || '')) || (inputs.length === 1 ? inputs[0] : null);
+          if (!input) {
+            delete window.__ibloxdPackTransfer;
+            return 'no-file-input';
+          }
+          try {
+            input.files = data.files;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            delete window.__ibloxdPackTransfer;
+            setTimeout(() => {
+              const apply = Array.from(document.querySelectorAll('button,[role="button"]'))
+                .find(el => /^apply$/i.test((el.innerText || el.textContent || '').trim()) && !el.disabled);
+              if (apply) apply.click();
+            }, 650);
+            return 'file-sent';
+          } catch (_) {
+            delete window.__ibloxdPackTransfer;
+            return 'file-transfer-blocked';
+          }
+        })();
+        """
+        webView.evaluateJavaScript(script) { [weak self] result, error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isDelivering = false
+                guard self.pending?.generation == generation else {
+                    self.tryDeliverPending()
+                    return
+                }
+                if error == nil, let result = result as? String, result == "file-sent" {
                     self.pending = nil
-                    self.pendingPack = nil
                     ModLibraryStore.shared.statusMessage = "The pack was sent to Bloxd. If the game shows an Apply button, check that it completed."
-                } else if let result = result as? String, result == "code-inserted" {
-                    self.pending = nil
-                    self.pendingPack = nil
-                    ModLibraryStore.shared.statusMessage = "The mod code was inserted into Bloxd's code field. Review it and save the world."
-                } else if let result = result as? String, result == "code-copied" {
-                    self.pending = nil
-                    self.pendingPack = nil
-                    ModLibraryStore.shared.statusMessage = "The mod code was copied. Paste it into Bloxd's world-code editor."
                 } else if let result = result as? String, result == "no-file-input" {
-                    self.pending = nil
-                    self.importerReady = false
-                    ModLibraryStore.shared.statusMessage = "Open Bloxd's pack importer first, then tap Install again. The ZIP is still saved in Mods."
+                    ModLibraryStore.shared.statusMessage = "Open Bloxd's Shader Pack or Texture Pack importer, then tap Install again. The ZIP is still saved in Mods."
                 } else {
                     ModLibraryStore.shared.statusMessage = "Bloxd did not accept the automatic file handoff. Open its own file picker to install this ZIP."
                 }
-            } catch {
-                ModLibraryStore.shared.statusMessage = "Bloxd could not receive this pack. Open its own file picker to install it. (\(error.localizedDescription))"
             }
         }
     }
@@ -306,8 +425,7 @@ struct OptimizedWebView: UIViewRepresentable {
           return (url.hostname === 'media.bloxdhub.com' || url.hostname.endsWith('.bloxdhub.com')) &&
                  url.pathname.toLowerCase().endsWith('.zip');
         } catch (_) { return false; }
-      };
-      // Search only the initial document or newly-added subtrees. Re-scanning
+      };      // Search only the initial document or newly-added subtrees. Re-scanning
       // every Workshop link after every DOM mutation wastes main-thread time.
       const elementsMatching = (root, selector) => {
         const matches = [];
@@ -316,9 +434,8 @@ struct OptimizedWebView: UIViewRepresentable {
         return matches;
       };
       const addInstallButton = root => {
-        for (const anchor of elementsMatching(root, 'a[href]')) {
-          if (!isPackDownload(anchor)) continue;
-          if (anchor.dataset.ibloxdEnhanced === '1') continue;
+        elementsMatching(root, 'a[href]').filter(isPackDownload).forEach(anchor => {
+          if (anchor.dataset.ibloxdEnhanced === '1') return;
           anchor.dataset.ibloxdEnhanced = '1';
           const button = document.createElement('button');
           button.type = 'button';
@@ -329,9 +446,8 @@ struct OptimizedWebView: UIViewRepresentable {
             event.preventDefault();
             event.stopPropagation();
             const title = document.querySelector('h1')?.textContent?.trim() || 'Bloxdhub pack';
-            const itemText = (anchor.closest('article,section,[role="article"],[data-testid]')?.innerText ||
-                              anchor.parentElement?.innerText || anchor.textContent || '').toLowerCase();
-            const kind = itemText.includes('shader pack') ? 'Shader Pack' : (itemText.includes('texture pack') ? 'Texture Pack' : (itemText.includes('schematic') ? 'Other' : 'Mod'));
+            const text = document.body.innerText.toLowerCase();
+            const kind = text.includes('shader pack') ? 'Shader Pack' : (text.includes('texture pack') ? 'Texture Pack' : (text.includes('schematic') ? 'Other' : 'Mod'));
             button.disabled = true;
             button.textContent = 'Installing…';
             window.webkit.messageHandlers.bloxdPackInstall.postMessage({
@@ -342,7 +458,7 @@ struct OptimizedWebView: UIViewRepresentable {
             setTimeout(() => { button.disabled = false; button.textContent = 'Download & Install'; }, 5000);
           });
           anchor.insertAdjacentElement('afterend', button);
-        }
+        });
       };
       const addCodeInstallButton = root => {
         const heading = elementsMatching(root, 'h2,h3,h4,button,[role="button"]')
@@ -400,40 +516,11 @@ struct OptimizedWebView: UIViewRepresentable {
       enhanceSubtree(document);
       // MutationObserver batches DOM changes for us. Process only inserted
       // subtrees instead of repeatedly querying the entire Workshop document.
-      // Batch bursts of framework-driven DOM insertions into one animation
-      // frame. Workshop pages often add several nodes per render; scanning
-      // each mutation separately repeats selector work on the main thread.
-      const pendingNodes = new Set();
-      let enhancementScheduled = false;
-      const flushEnhancements = () => {
-        enhancementScheduled = false;
-        const roots = Array.from(pendingNodes);
-        pendingNodes.clear();
-        const rootSet = new Set(roots);
-        for (const node of roots) {
-          // If an inserted ancestor is already queued, its subtree scan will
-          // include this node. Skip the nested scan to avoid duplicate work.
-          let ancestor = node.parentElement;
-          let covered = false;
-          while (ancestor) {
-            if (rootSet.has(ancestor)) {
-              covered = true;
-              break;
-            }
-            ancestor = ancestor.parentElement;
-          }
-          if (!covered && node.isConnected) enhanceSubtree(node);
-        }
-      };
       new MutationObserver(records => {
         for (const record of records) {
           for (const node of record.addedNodes) {
-            if (node.nodeType === 1) pendingNodes.add(node);
+            if (node.nodeType === 1) enhanceSubtree(node);
           }
-        }
-        if (pendingNodes.size && !enhancementScheduled) {
-          enhancementScheduled = true;
-          requestAnimationFrame(flushEnhancements);
         }
       }).observe(document.documentElement, { childList: true, subtree: true });
     })();
@@ -489,7 +576,7 @@ struct OptimizedWebView: UIViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "bloxdPackInstall")
         configuration.userContentController.add(context.coordinator, name: "bloxdPackRetry")
         configuration.userContentController.add(context.coordinator, name: "bloxdGraphics")
-                configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
@@ -582,7 +669,6 @@ struct OptimizedWebView: UIViewRepresentable {
                 Task { @MainActor in GraphicsCapabilityStore.shared.update(report) }
                 return
             }
-
             guard message.name == "bloxdPackInstall",
                   host == "bloxdhub.com" || host.hasSuffix(".bloxdhub.com"),
                   let body = message.body as? [String: Any],
@@ -632,15 +718,6 @@ struct OptimizedWebView: UIViewRepresentable {
         }
 
         func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
-            // Reject known oversized downloads before WebKit writes them to disk.
-            if response.expectedContentLength > 50 * 1024 * 1024 {
-                activeDownloadDestination = nil
-                Task { @MainActor in
-                    ModLibraryStore.shared.statusMessage = "The download is larger than the 50 MB library limit."
-                }
-                completionHandler(nil)
-                return
-            }
             do {
                 try FileManager.default.createDirectory(at: ModLibraryPaths.directory, withIntermediateDirectories: true)
                 let proposedName = suggestedFilename.isEmpty ? "Downloaded pack.zip" : suggestedFilename
@@ -663,15 +740,12 @@ struct OptimizedWebView: UIViewRepresentable {
             activeDownloadDestination = nil
             activeDownloadSource = nil
             Task { @MainActor in
-                await ModLibraryStore.shared.registerDownloadedFile(at: destination, sourceURL: source, name: name, kind: kind)
+                ModLibraryStore.shared.registerDownloadedFile(at: destination, sourceURL: source, name: name, kind: kind)
             }
         }
 
         func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
             print("I-Bloxd Workshop download failed: \(error.localizedDescription)")
-            if let partialDestination = activeDownloadDestination {
-                try? FileManager.default.removeItem(at: partialDestination)
-            }
             activeDownloadDestination = nil
             activeDownloadSource = nil
         }
@@ -688,9 +762,6 @@ struct OptimizedWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isRecoveringFromTerminatedContentProcess = false
             BloxdPackBridge.shared.tryDeliverPending()
-
-            // Graphics capabilities are reported by the origin-scoped user script
-            // after it has checked the WebGPU adapter and texture features.
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
