@@ -126,6 +126,27 @@ final class BloxdPackBridge {
     }
 }
 
+/// Runtime graphics capability probe. It reports what this specific WKWebView
+/// exposes; it does not attempt to toggle private WebKit flags or force a GPU mode.
+@MainActor
+final class GraphicsCapabilityStore: ObservableObject {
+    static let shared = GraphicsCapabilityStore()
+
+    @Published var webGPUStatus = "Open Play to check"
+    @Published var webGLStatus = "Open Play to check"
+    @Published var textureFormatsStatus = "Open Play to check"
+
+    func update(_ values: [String: Any]) {
+        let hasWebGPU = values["webgpu"] as? Bool ?? false
+        let hasWebGL2 = values["webgl2"] as? Bool ?? false
+        let formats = values["compressedTextureFormats"] as? [String] ?? []
+
+        webGPUStatus = hasWebGPU ? "WebGPU API exposed" : "WebGPU API not exposed"
+        webGLStatus = hasWebGL2 ? "WebGL 2 available" : "WebGL 2 unavailable"
+        textureFormatsStatus = formats.isEmpty ? "No compressed texture extensions detected" : formats.joined(separator: ", ")
+    }
+}
+
 /// WKWebView wrapper with a conservative third-party ad-network content blocker.
 /// The filter targets known advertising hosts; it does not rewrite Bloxd game code
 /// or block the first-party Bloxd domains.
@@ -504,6 +525,21 @@ struct OptimizedWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isRecoveringFromTerminatedContentProcess = false
             BloxdPackBridge.shared.tryDeliverPending()
+            let probe = """
+            (() => {
+              const canvas = document.createElement('canvas');
+              const gl = canvas.getContext('webgl2');
+              const extensions = gl ? (gl.getSupportedExtensions() || []) : [];
+              const compressed = extensions.filter(name => /compressed_texture/i.test(name));
+              const webgpu = !!(navigator.gpu && typeof navigator.gpu.requestAdapter === 'function');
+              gl?.getExtension('WEBGL_lose_context')?.loseContext();
+              return { webgpu, webgl2: !!gl, compressedTextureFormats: compressed };
+            })();
+            """
+            webView.evaluateJavaScript(probe) { result, _ in
+                guard let values = result as? [String: Any] else { return }
+                Task { @MainActor in GraphicsCapabilityStore.shared.update(values) }
+            }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
