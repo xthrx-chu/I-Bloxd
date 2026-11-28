@@ -21,6 +21,7 @@ final class BloxdPackBridge {
     private var isDeliveringPack = false
     private var importerReady = false
     private var gamePageReady = false
+    private var deliveryGeneration = UUID()
     private var activeTransferID: String?
     private var activeTransferFileURL: URL?
     private let transferChunkSize = 512 * 1024
@@ -44,6 +45,8 @@ final class BloxdPackBridge {
         gamePageReady = ready
         if !ready {
             importerReady = false
+            deliveryGeneration = UUID()
+            isDeliveringPack = false
             if let transferID = activeTransferID, let webView = gameWebView {
                 clearTransfer(transferID, webView: webView)
             }
@@ -97,6 +100,7 @@ final class BloxdPackBridge {
                     self.tryDeliverPending()
                     return
                 }
+                guard self.gamePageReady else { return }
                 guard self.isCodeFile(pack.filename) || self.importerReady else { return }
 
                 if let code = prepared.0 {
@@ -118,6 +122,7 @@ final class BloxdPackBridge {
 
     private func deliverCode(_ code: String, pack: PendingPack, to webView: WKWebView) {
         isDeliveringPack = true
+        let generation = deliveryGeneration
         UIPasteboard.general.string = code
         let script = """
         const code = payload;
@@ -143,6 +148,7 @@ final class BloxdPackBridge {
                     in: nil,
                     contentWorld: .page
                 )
+                guard self.deliveryGeneration == generation, self.gamePageReady else { return }
                 self.isDeliveringPack = false
                 guard self.pendingPack?.fileURL == pack.fileURL else {
                     self.tryDeliverPending()
@@ -161,6 +167,7 @@ final class BloxdPackBridge {
                 }
                 self.tryDeliverPending()
             } catch {
+                guard self.deliveryGeneration == generation else { return }
                 self.isDeliveringPack = false
                 if self.pendingPack?.fileURL == pack.fileURL {
                     ModLibraryStore.shared.statusMessage = "Bloxd could not receive this code mod. It remains saved in Mods. (\(error.localizedDescription))"
