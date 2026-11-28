@@ -12,6 +12,10 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 - Session reload and keep-screen-awake controls
 - GitHub Actions workflow that packages an unsigned iOS IPA
 
+## Reference analysis
+
+A static architectural audit of the user-supplied Bloxd 1.5.0 iOS IPA is available in [docs/REFERENCE-IPA-AUDIT.md](docs/REFERENCE-IPA-AUDIT.md). It records verified package/framework observations and separates them from assumptions that require runtime testing.
+
 ## Build locally
 
 Requires macOS, Xcode, and XcodeGen:
