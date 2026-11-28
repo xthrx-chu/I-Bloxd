@@ -424,6 +424,7 @@ struct OptimizedWebView: UIViewRepresentable {
 
         configuration.userContentController.add(context.coordinator, name: "bloxdPackInstall")
         configuration.userContentController.add(context.coordinator, name: "bloxdPackRetry")
+        configuration.userContentController.add(context.coordinator, name: "bloxdGraphics")
                 configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -499,7 +500,6 @@ struct OptimizedWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
         var lastReloadToken: UUID?
         var hasStartedInitialLoad = false
-        private var hasProbedGraphicsCapabilities = false
         private var isRecoveringFromTerminatedContentProcess = false
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -509,6 +509,13 @@ struct OptimizedWebView: UIViewRepresentable {
                 guard host == "bloxd.io" || host.hasSuffix(".bloxd.io") else { return }
                 let isOpen = (message.body as? String) == "open"
                 Task { @MainActor in BloxdPackBridge.shared.setImporterReady(isOpen) }
+                return
+            }
+
+            if message.name == "bloxdGraphics" {
+                guard host == "bloxd.io" || host.hasSuffix(".bloxd.io"),
+                      let report = message.body as? [String: Any] else { return }
+                Task { @MainActor in GraphicsCapabilityStore.shared.update(report) }
                 return
             }
 
@@ -606,34 +613,8 @@ struct OptimizedWebView: UIViewRepresentable {
             isRecoveringFromTerminatedContentProcess = false
             BloxdPackBridge.shared.tryDeliverPending()
 
-            // Probe only the game origin, and only once per content session.
-            // Running WebGL capability checks on Workshop navigations or every
-            // in-game route change would create needless graphics work.
-            let host = webView.url?.host?.lowercased() ?? ""
-            guard !hasProbedGraphicsCapabilities,
-                  host == "bloxd.io" || host.hasSuffix(".bloxd.io") else { return }
-            hasProbedGraphicsCapabilities = true
-
-            let probe = """
-            (() => {
-              const canvas = document.createElement('canvas');
-              const gl = canvas.getContext('webgl2');
-              const extensions = gl ? (gl.getSupportedExtensions() || []) : [];
-              const compressed = extensions.filter(name => /compressed_texture/i.test(name));
-              const webgpu = !!(navigator.gpu && typeof navigator.gpu.requestAdapter === 'function');
-              if (webgpu) {
-                navigator.gpu.requestAdapter()
-                  .then(adapter => window.webkit.messageHandlers.bloxdGraphicsProbe.postMessage({ adapterAvailable: !!adapter }))
-                  .catch(() => window.webkit.messageHandlers.bloxdGraphicsProbe.postMessage({ adapterAvailable: false }));
-              }
-              gl?.getExtension('WEBGL_lose_context')?.loseContext();
-              return { webgpu, webgl2: !!gl, compressedTextureFormats: compressed };
-            })();
-            """
-            webView.evaluateJavaScript(probe) { result, _ in
-                guard let values = result as? [String: Any] else { return }
-                Task { @MainActor in GraphicsCapabilityStore.shared.update(values) }
-            }
+            // Graphics capabilities are reported by the origin-scoped user script
+            // after it has checked the WebGPU adapter and texture features.
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
