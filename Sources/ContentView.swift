@@ -134,6 +134,7 @@ struct GameView: View {
             .padding(.trailing, 10)
         }
         .background(Color.black)
+        .onAppear { BloxdPackBridge.shared.tryDeliverPending() }
     }
 }
 
