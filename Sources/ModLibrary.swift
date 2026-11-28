@@ -62,6 +62,22 @@ final class ModLibraryStore: ObservableObject {
             for source in urls {
                 let hasAccess = source.startAccessingSecurityScopedResource()
                 defer { if hasAccess { source.stopAccessingSecurityScopedResource() } }
+
+                // Reject oversized or non-ZIP files before copying them into the
+                // library. This keeps imports consistent with Workshop downloads
+                // and avoids wasting disk space on unsupported archives.
+                let attributes = try FileManager.default.attributesOfItem(atPath: source.path)
+                let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+                guard fileSize > 0, fileSize <= 50 * 1024 * 1024 else {
+                    throw fileSize > 50 * 1024 * 1024 ? ModLibraryError.tooLarge : ModLibraryError.notZip
+                }
+                let handle = try FileHandle(forReadingFrom: source)
+                let signature = try handle.read(upToCount: 4) ?? Data()
+                try handle.close()
+                guard signature.count >= 4, signature[0] == 0x50, signature[1] == 0x4B else {
+                    throw ModLibraryError.notZip
+                }
+
                 let ext = source.pathExtension.isEmpty ? "zip" : source.pathExtension
                 let filename = "\(UUID().uuidString).\(ext)"
                 let destination = directory.appendingPathComponent(filename)
