@@ -400,11 +400,27 @@ struct OptimizedWebView: UIViewRepresentable {
       enhanceSubtree(document);
       // MutationObserver batches DOM changes for us. Process only inserted
       // subtrees instead of repeatedly querying the entire Workshop document.
+      // Batch bursts of framework-driven DOM insertions into one animation
+      // frame. Workshop pages often add several nodes per render; scanning
+      // each mutation separately repeats selector work on the main thread.
+      const pendingNodes = new Set();
+      let enhancementScheduled = false;
+      const flushEnhancements = () => {
+        enhancementScheduled = false;
+        for (const node of pendingNodes) {
+          if (node.isConnected) enhanceSubtree(node);
+        }
+        pendingNodes.clear();
+      };
       new MutationObserver(records => {
         for (const record of records) {
           for (const node of record.addedNodes) {
-            if (node.nodeType === 1) enhanceSubtree(node);
+            if (node.nodeType === 1) pendingNodes.add(node);
           }
+        }
+        if (pendingNodes.size && !enhancementScheduled) {
+          enhancementScheduled = true;
+          requestAnimationFrame(flushEnhancements);
         }
       }).observe(document.documentElement, { childList: true, subtree: true });
     })();
