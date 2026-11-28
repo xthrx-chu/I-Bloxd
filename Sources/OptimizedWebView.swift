@@ -179,26 +179,25 @@ final class GraphicsCapabilityStore: ObservableObject {
     @Published var webGLStatus = "Open Play to check"
     @Published var textureFormatsStatus = "Open Play to check"
 
-    func update(_ values: [String: Any]) {
-        let hasWebGPU = values["webgpu"] as? Bool ?? false
-        let hasWebGL2 = values["webgl2"] as? Bool ?? false
-        let formats = values["compressedTextureFormats"] as? [String] ?? []
+    func update(_ report: [String: Any]) {
+        let available = report["available"] as? Bool ?? false
+        let reason = report["reason"] as? String
+        let compression = report["compression"] as? [String] ?? []
+        let maxTextureDimension = report["maxTextureDimension2D"] as? Int
 
-        webGPUStatus = hasWebGPU ? "WebGPU API exposed; checking adapter" : "WebGPU API not exposed"
-        webGLStatus = hasWebGL2 ? "WebGL 2 available" : "WebGL 2 unavailable"
-        textureFormatsStatus = formats.isEmpty
-            ? "No compressed texture extensions detected"
-            : formats.joined(separator: ", ")
+        webGPUStatus = available ? "WebGPU adapter available" : (reason ?? "WebGPU adapter unavailable")
+        webGLStatus = "Not probed separately; WebGPU adapter checked"
 
-        if let adapterAvailable = values["adapterAvailable"] as? Bool {
-            updateWebGPUAdapter(adapterAvailable)
+        guard available else {
+            textureFormatsStatus = "WebGPU texture compression unavailable"
+            return
         }
-    }
 
-    func updateWebGPUAdapter(_ available: Bool) {
-        webGPUStatus = available
-            ? "WebGPU adapter available"
-            : "WebGPU API exposed, but no adapter is available"
+        let formats = compression.isEmpty
+            ? "No optional compressed texture features reported"
+            : compression.joined(separator: ", ").uppercased()
+        let limit = maxTextureDimension.map { " · max 2D texture: \($0) px" } ?? ""
+        textureFormatsStatus = formats + limit
     }
 }
 
@@ -431,7 +430,6 @@ struct OptimizedWebView: UIViewRepresentable {
 
         configuration.userContentController.add(context.coordinator, name: "bloxdPackInstall")
         configuration.userContentController.add(context.coordinator, name: "bloxdPackRetry")
-        configuration.userContentController.add(context.coordinator, name: "bloxdGraphicsProbe")
                 configuration.userContentController.addUserScript(WKUserScript(source: Self.bloxdhubInstallScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -519,12 +517,7 @@ struct OptimizedWebView: UIViewRepresentable {
                 Task { @MainActor in BloxdPackBridge.shared.setImporterReady(isOpen) }
                 return
             }
-            if message.name == "bloxdGraphicsProbe" {
-                guard host == "bloxd.io" || host.hasSuffix(".bloxd.io"),
-                      let report = message.body as? [String: Any] else { return }
-                Task { @MainActor in GraphicsCapabilityStore.shared.update(report) }
-                return
-            }
+
             guard message.name == "bloxdPackInstall",
                   host == "bloxdhub.com" || host.hasSuffix(".bloxdhub.com"),
                   let body = message.body as? [String: Any],
