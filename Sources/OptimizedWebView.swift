@@ -153,9 +153,56 @@ struct OptimizedWebView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         var lastReloadToken: UUID?
         var hasStartedInitialLoad = false
+
+        private var activeDownloadDestination: URL?
+        private var activeDownloadSource: URL?
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            let response = navigationResponse.response
+            let filename = response.suggestedFilename?.lowercased() ?? ""
+            let mime = response.mimeType?.lowercased() ?? ""
+            if filename.hasSuffix(".zip") || mime == "application/zip" || mime == "application/octet-stream" {
+                decisionHandler(.download)
+            } else {
+                decisionHandler(.allow)
+            }
+        }
+
+        func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+            activeDownloadSource = navigationResponse.response.url
+            download.delegate = self
+        }
+
+        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+            do {
+                try FileManager.default.createDirectory(at: ModLibraryStore.directory, withIntermediateDirectories: true)
+                let destination = ModLibraryStore.directory.appendingPathComponent("\(UUID().uuidString).zip")
+                activeDownloadDestination = destination
+                completionHandler(destination)
+            } catch {
+                print("I-Bloxd download destination failed: \\(error.localizedDescription)")
+                completionHandler(nil)
+            }
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            guard let destination = activeDownloadDestination else { return }
+            let source = activeDownloadSource
+            activeDownloadDestination = nil
+            activeDownloadSource = nil
+            Task { @MainActor in
+                ModLibraryStore.shared.registerDownloadedFile(at: destination, sourceURL: source)
+            }
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            print("I-Bloxd Workshop download failed: \\(error.localizedDescription)")
+            activeDownloadDestination = nil
+            activeDownloadSource = nil
+        }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             BloxdPackBridge.shared.tryDeliverPending()
