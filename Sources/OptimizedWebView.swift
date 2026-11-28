@@ -130,7 +130,7 @@ struct OptimizedWebView: UIViewRepresentable {
     private static let bloxdhubInstallScript = """
     (() => {
       if (location.hostname === 'bloxd.io' || location.hostname.endsWith('.bloxd.io')) {
-        let hasFileInput = false;
+        var hasFileInput = false;
         let retryTimer = null;
         const retryWhenImporterOpens = () => {
           // The game mutates its DOM frequently. Debounce importer checks so
