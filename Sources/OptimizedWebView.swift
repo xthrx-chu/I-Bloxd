@@ -29,18 +29,20 @@ final class BloxdPackBridge {
             return
         }
 
-        // Cancel an in-flight transfer if the user closes the importer.
-        // The transfer ID prevents a late callback from deleting a newer one.
-        if let transferID = activeTransferID, let webView = gameWebView {
-            let idJSON = (try? JSONSerialization.data(withJSONObject: transferID, options: [.fragmentsAllowed]))
-                .flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
-            webView.evaluateJavaScript("""
-            if (window.__ibloxdPackTransfer?.id === \(idJSON)) delete window.__ibloxdPackTransfer;
-            """)
+        // Cancel only a ZIP transfer when the importer closes. Code mods
+        // are independent of the file picker and may still be in flight.
+        if let transferID = activeTransferID {
+            if let webView = gameWebView {
+                let idJSON = (try? JSONSerialization.data(withJSONObject: transferID, options: [.fragmentsAllowed]))
+                    .flatMap { String(data: $0, encoding: .utf8) } ?? "\""\""
+                webView.evaluateJavaScript("""
+                if (window.__ibloxdPackTransfer?.id === \(idJSON)) delete window.__ibloxdPackTransfer;
+                """)
+            }
+            activeTransferID = nil
+            activeTransferFileURL = nil
+            isDeliveringPack = false
         }
-        activeTransferID = nil
-        activeTransferFileURL = nil
-        isDeliveringPack = false
     }
 
     func attach(_ webView: WKWebView, isGame: Bool) {
