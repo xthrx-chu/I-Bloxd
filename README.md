@@ -13,7 +13,7 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 - Injected Download & Install button beside direct Bloxdhub Workshop ZIP downloads and code-mod panels
 - Apple memory capability requests plus an in-app available-memory diagnostic
 - WebKit-managed JavaScript execution for the embedded game
-- Automatic cookie cleanup on every app launch (website sign-ins may need to be repeated; local storage and cached assets are preserved)
+- Persistent WebKit cookies and website storage so Bloxd/Bloxdhub sessions survive app launches
 - WKWebView configuration tuned for touch gameplay and platform GPU acceleration
 - Game and Workshop WebViews created lazily on first use to reduce startup work and idle memory
 - Session reload and keep-screen-awake controls
@@ -29,7 +29,7 @@ On Bloxdhub Workshop item detail pages, I-Bloxd injects a Download & Install but
 
 **Shader and texture compatibility:** Bloxd shader packs require the New WebGPU Renderer and a device/browser that exposes a working WebGPU adapter. Modern WebKit releases include WebGPU support, but the API, GPU adapter, supported texture formats, and Bloxd renderer must all be available at runtime. I-Bloxd checks WebGPU adapter availability, WebGL 2, and reported compressed-texture formats in Settings → Graphics compatibility; the probe does not create a GPU device or allocate a shader pipeline. Some game modes disable shader packs. Texture packs and other mods may use different import flows, so the generic ZIP handoff is not a promise that every Workshop item can be applied automatically.
 
-**Pack transfer memory:** ZIP files remain on disk until the game WebView is ready. I-Bloxd performs the bounded file read and base64 conversion off the main actor, avoiding a large encoded copy while the user is still navigating the app. The in-app transfer remains limited to 8 MB; use Bloxd's own importer for larger archives.
+**Pack transfer memory:** ZIP files remain on disk until the game WebView is ready. I-Bloxd reads ZIPs off the main actor and transfers them to WebKit in bounded 256 KB chunks, avoiding a single large Base64 string. The 8 MB in-app transfer limit remains; use Bloxd's own importer for larger archives.
 
 See the [Bloxdhub shader loading guide](https://bloxdhub.com/guides/how-to-use-shader-packs-in-bloxd) and the [Workshop](https://bloxdhub.com/workshop).
 
@@ -70,9 +70,9 @@ The app uses the system URL cache policy rather than forcing stale cached game d
 
 Actual WebGL/WebGPU features, memory ceilings, and frame rate depend on the iOS version, device GPU, signing entitlements, and Bloxd's current renderer. I-Bloxd cannot safely force a higher game frame rate or override WebKit/iOS memory policy. Graphics quality and frame-rate options remain controlled by Bloxd's in-game settings.
 
-## Automatic cookie cleanup
+## Session persistence
 
-On every app launch, before either embedded website is loaded, I-Bloxd deletes cookies from its shared WebKit website data store. This can sign users out of Bloxd/Bloxdhub when those services rely on cookies. Local storage and cached website assets are intentionally preserved.
+I-Bloxd preserves the shared WebKit website data store, including cookies, across launches. This avoids an unnecessary startup-time data purge and keeps Bloxd/Bloxdhub sign-in sessions available. Use the websites' own sign-out controls when you want to end a session.
 
 ## Ad filtering
 
