@@ -833,10 +833,13 @@ struct OptimizedWebView: UIViewRepresentable {
             }
         }
 
-        private var activeDownloadDestination: URL?
-        private var activeDownloadSource: URL?
-        private var activeDownloadName = "Downloaded pack"
-        private var activeDownloadKind: ModKind = .other
+        private struct DownloadContext {
+            var sourceURL: URL?
+            var name: String
+            var kind: ModKind
+            var destination: URL?
+        }
+        private var activeDownloads: [ObjectIdentifier: DownloadContext] = [:]
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
             let response = navigationResponse.response
@@ -844,7 +847,7 @@ struct OptimizedWebView: UIViewRepresentable {
             let isBloxdhub = host == "bloxdhub.com" || host.hasSuffix(".bloxdhub.com")
             let filename = response.suggestedFilename?.lowercased() ?? ""
             let mime = response.mimeType?.lowercased() ?? ""
-            if isBloxdhub && (filename.hasSuffix(".zip") || mime == "application/zip" || mime == "application/x-zip-compressed") {
+            if isBloxdhub && (filename.hasSuffix(".zip") || mime == "application/zip" || mime == "application/x-zip-compressed" || mime == "application/x-zip") {
                 decisionHandler(.download)
             } else {
                 decisionHandler(.allow)
@@ -852,16 +855,26 @@ struct OptimizedWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-            activeDownloadSource = navigationResponse.response.url
             let pageURL = webView.url?.absoluteString.lowercased() ?? ""
-            activeDownloadKind = pageURL.contains("shader") ? .shader : (pageURL.contains("texture") ? .texture : (pageURL.contains("/workshop/") ? .mod : .other))
+            let kind = pageURL.contains("shader") ? .shader : (pageURL.contains("texture") ? .texture : (pageURL.contains("/workshop/") ? .mod : .other))
+            activeDownloads[ObjectIdentifier(download)] = DownloadContext(
+                sourceURL: navigationResponse.response.url,
+                name: "Downloaded pack",
+                kind: kind,
+                destination: nil
+            )
             download.delegate = self
         }
 
         func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+            let key = ObjectIdentifier(download)
+            guard var context = activeDownloads[key] else {
+                completionHandler(nil)
+                return
+            }
             // Reject known oversized downloads before WebKit writes them to disk.
             if response.expectedContentLength > 50 * 1024 * 1024 {
-                activeDownloadDestination = nil
+                activeDownloads.removeValue(forKey: key)
                 Task { @MainActor in
                     ModLibraryStore.shared.statusMessage = "The download is larger than the 50 MB library limit."
                 }
@@ -872,35 +885,39 @@ struct OptimizedWebView: UIViewRepresentable {
                 try FileManager.default.createDirectory(at: ModLibraryPaths.directory, withIntermediateDirectories: true)
                 let proposedName = suggestedFilename.isEmpty ? "Downloaded pack.zip" : suggestedFilename
                 let cleanName = proposedName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "\\\\", with: "-")
-                activeDownloadName = (cleanName as NSString).deletingPathExtension
+                context.name = (cleanName as NSString).deletingPathExtension
                 let destination = ModLibraryPaths.directory.appendingPathComponent("\(UUID().uuidString).zip")
-                activeDownloadDestination = destination
+                context.destination = destination
+                activeDownloads[key] = context
                 completionHandler(destination)
             } catch {
-                print("I-Bloxd download destination failed: \(error.localizedDescription)")
+                activeDownloads.removeValue(forKey: key)
+                print("I-Bloxd download destination failed: \\(error.localizedDescription)")
                 completionHandler(nil)
             }
         }
 
         func downloadDidFinish(_ download: WKDownload) {
-            guard let destination = activeDownloadDestination else { return }
-            let source = activeDownloadSource
-            let name = activeDownloadName
-            let kind = activeDownloadKind
-            activeDownloadDestination = nil
-            activeDownloadSource = nil
+            let key = ObjectIdentifier(download)
+            guard let context = activeDownloads.removeValue(forKey: key),
+                  let destination = context.destination else { return }
             Task { @MainActor in
-                await ModLibraryStore.shared.registerDownloadedFile(at: destination, sourceURL: source, name: name, kind: kind)
+                await ModLibraryStore.shared.registerDownloadedFile(
+                    at: destination,
+                    sourceURL: context.sourceURL,
+                    name: context.name,
+                    kind: context.kind
+                )
             }
         }
 
         func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-            print("I-Bloxd Workshop download failed: \(error.localizedDescription)")
-            if let partialDestination = activeDownloadDestination {
+            print("I-Bloxd Workshop download failed: \\(error.localizedDescription)")
+            let key = ObjectIdentifier(download)
+            if let context = activeDownloads.removeValue(forKey: key),
+               let partialDestination = context.destination {
                 try? FileManager.default.removeItem(at: partialDestination)
             }
-            activeDownloadDestination = nil
-            activeDownloadSource = nil
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
