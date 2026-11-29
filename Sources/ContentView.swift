@@ -278,8 +278,8 @@ struct SettingsView: View {
                 Section("Performance") {
                     Label("Hardware-accelerated WebKit", systemImage: "cpu")
                     Label("Persistent game session storage", systemImage: "externaldrive")
-                    Label("Third-party ad networks filtered", systemImage: "hand.raised")
-                    Text("I-Bloxd blocks requests to a conservative list of known third-party advertising hosts in the game and shop views. First-party promotions served by Bloxd or Bloxdhub may still appear.")
+                    Label("Community ad & tracker blocklists", systemImage: "hand.raised")
+                    Text("I-Bloxd keeps a built-in fallback filter and automatically downloads 1Hosts Lite plus domain-wide EasyList rules, then compiles them into WebKit request filters. Lists refresh about weekly when online. Complex EasyList rules and cosmetic hiding are not supported by WebKit; first-party Bloxd and Bloxdhub domains are allowlisted. This is in-app filtering, not device-wide DNS protection.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Label("Native app navigation", systemImage: "square.stack.3d.up")
