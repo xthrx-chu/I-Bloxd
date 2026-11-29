@@ -173,15 +173,16 @@ final class ModLibraryStore: ObservableObject {
     }
 
     func saveCodePack(name: String, code: String, sourceURL: String? = nil) async throws -> ModPack {
+        let directory = Self.directory
         let filename = "\(UUID().uuidString).js"
-        let destination = Self.directory.appendingPathComponent(filename)
+        let destination = directory.appendingPathComponent(filename)
         // Code mods can be several megabytes. Validate and write off the main
         // actor so a large Workshop snippet cannot freeze the game UI.
         try await Task.detached(priority: .utility) {
             let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { throw ModLibraryError.emptyCode }
             guard trimmed.utf8.count <= 8 * 1024 * 1024 else { throw ModLibraryError.codeTooLarge }
-            try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try Data(trimmed.utf8).write(to: destination, options: .atomic)
         }.value
         let pack = ModPack(
