@@ -152,8 +152,14 @@ final class ModLibraryStore: ObservableObject {
         guard signature.count >= 4, signature[0] == 0x50, signature[1] == 0x4B else {
             throw ModLibraryError.notZip
         }
-        guard response.mimeType == "application/zip" || response.mimeType == "application/octet-stream" ||
-              finalURL.pathExtension.lowercased() == "zip" else {
+        let mimeType = response.mimeType?.lowercased() ?? ""
+        let isZipMime = [
+            "application/zip",
+            "application/octet-stream",
+            "application/x-zip",
+            "application/x-zip-compressed"
+        ].contains(mimeType)
+        guard isZipMime || finalURL.pathExtension.lowercased() == "zip" else {
             throw ModLibraryError.notZip
         }
         let filename = "\(UUID().uuidString).zip"

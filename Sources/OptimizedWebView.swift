@@ -551,7 +551,10 @@ struct OptimizedWebView: UIViewRepresentable {
             const title = document.querySelector('h1')?.textContent?.trim() || 'Bloxdhub pack';
             const itemText = (anchor.closest('article,section,[role="article"],[data-testid]')?.innerText ||
                               anchor.parentElement?.innerText || anchor.textContent || '').toLowerCase();
-            const kind = itemText.includes('shader pack') ? 'Shader Pack' : (itemText.includes('texture pack') ? 'Texture Pack' : (itemText.includes('schematic') ? 'Other' : 'Mod'));
+            const classificationText = [title, itemText, anchor.href].join(' ').toLowerCase();
+            const kind = classificationText.includes('shader pack') ? 'Shader Pack'
+              : (classificationText.includes('texture pack') ? 'Texture Pack'
+              : (classificationText.includes('schematic') ? 'Other' : 'Mod'));
             button.disabled = true;
             button.textContent = 'Installing…';
             window.webkit.messageHandlers.bloxdPackInstall.postMessage({
