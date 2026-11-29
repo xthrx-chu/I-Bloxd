@@ -150,6 +150,7 @@ struct GameView: View {
     @Binding var reloadToken: UUID
     let isLoaded: Bool
     @State private var isImmersive = false
+    @ObservedObject private var modStore = ModLibraryStore.shared
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -172,6 +173,32 @@ struct GameView: View {
             }
             .padding(.top, 8)
             .padding(.trailing, 10)
+        }
+        .overlay(alignment: .bottom) {
+            if let message = modStore.statusMessage {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Mod installation")
+                        .font(.headline)
+                    Text(message)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Retry install") {
+                            BloxdPackBridge.shared.retryPendingInstall()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Spacer()
+                        Button("Dismiss") {
+                            modStore.statusMessage = nil
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: 520, alignment: .leading)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .padding()
+            }
         }
         .background(Color.black)
         .onAppear { BloxdPackBridge.shared.tryDeliverPending() }
