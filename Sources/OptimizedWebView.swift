@@ -33,10 +33,30 @@ final class BloxdPackBridge {
     }
 
     func retryPendingInstall() {
-        guard pendingPack != nil else { return }
+        guard pendingPack != nil else {
+            ModLibraryStore.shared.statusMessage = "No pending installation was found. Return to Mods and tap Install again."
+            return
+        }
+        // A failed JavaScript handoff can leave the bridge marked as delivering.
+        // Clear any stale transfer before starting a fresh attempt.
+        if let transferID = activeTransferID, let webView = gameWebView {
+            clearTransfer(transferID, webView: webView)
+        }
+        activeTransferID = nil
+        activeTransferFileURL = nil
+        isDeliveringPack = false
         isOpeningImporter = false
         importerReady = false
-        ModLibraryStore.shared.statusMessage = "Retrying the in-game pack importer…"
+
+        if let host = gameWebView?.url?.host?.lowercased(),
+           host == "bloxd.io" || host.hasSuffix(".bloxd.io") {
+            gamePageReady = true
+        }
+        guard gameWebView != nil, gamePageReady else {
+            ModLibraryStore.shared.statusMessage = "Open Play and wait for Bloxd to finish loading, then retry the install."
+            return
+        }
+        ModLibraryStore.shared.statusMessage = "Retrying installation in Bloxd…"
         tryDeliverPending()
     }
 
@@ -101,49 +121,56 @@ final class BloxdPackBridge {
                           return style.display !== 'none' && style.visibility !== 'hidden' &&
                                  rect.width > 0 && rect.height > 0;
                         };
-                        const describe = el => [
+                        const labelOf = el => [
                           el.innerText, el.textContent, el.getAttribute('aria-label'),
                           el.getAttribute('title'), el.getAttribute('data-testid')
                         ].filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim().toLowerCase();
+                        const controls = () => Array.from(document.querySelectorAll(
+                          'button,[role="button"],label,[aria-label],[title]'
+                        )).filter(isVisible);
                         const hasImporter = () => document.querySelector('input[type="file"]:not(:disabled)');
-                        if (hasImporter()) {
-                          window.__ibloxdPackImporterOpen = true;
-                          return true;
-                        }
-                        const controls = Array.from(document.querySelectorAll('button,[role="button"],label'))
-                          .filter(isVisible);
-                        const relevant = controls.map(el => ({ el, label: describe(el) }))
-                          .filter(item => /(import|upload|choose file|select file|browse|add pack|load pack|shader|texture)/.test(item.label));
-                        const score = item => {
-                          let value = 0;
-                          if (item.label.includes('import')) value += 5;
-                          if (item.label.includes('upload') || item.label.includes('choose file') || item.label.includes('browse')) value += 3;
-                          if (kind.includes('shader') && item.label.includes('shader')) value += 8;
-                          if (kind.includes('texture') && item.label.includes('texture')) value += 8;
-                          if (kind.includes('shader') && item.label.includes('texture')) value -= 8;
-                          if (kind.includes('texture') && item.label.includes('shader')) value -= 8;
-                          return value;
+                        const waitFor = async (test, timeoutMs = 1800) => {
+                          const start = Date.now();
+                          while (Date.now() - start < timeoutMs) {
+                            const value = test();
+                            if (value) return value;
+                            await new Promise(resolve => setTimeout(resolve, 100));
+                          }
+                          return test();
                         };
-                        relevant.sort((a, b) => score(b) - score(a));
-                        if (relevant.length && score(relevant[0]) > 0) relevant[0].el.click();
-                        return await new Promise(resolve => {
-                          if (hasImporter()) return resolve(true);
-                          const observer = new MutationObserver(() => {
-                            if (hasImporter()) {
-                              window.__ibloxdPackImporterOpen = true;
-                              observer.disconnect();
-                              clearTimeout(timeout);
-                              resolve(true);
-                            }
-                          });
-                          observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
-                          const timeout = setTimeout(() => {
-                            observer.disconnect();
-                            const ready = Boolean(hasImporter());
-                            window.__ibloxdPackImporterOpen = ready;
-                            resolve(ready);
-                          }, 8000);
-                        });
+                        if (!hasImporter()) {
+                          // Bloxd keeps pack importers inside Settings. Open Settings
+                          // first, then select the pack-specific tab; clicking only
+                          // the tab label was the reason the old retry repeated the
+                          // same failed action without ever reaching the importer.
+                          const settings = controls().find(el =>
+                            /^(settings|open settings|game settings|options)$/i.test(labelOf(el))
+                          );
+                          if (settings) {
+                            settings.click();
+                            await new Promise(resolve => setTimeout(resolve, 350));
+                          } else {
+                            document.dispatchEvent(new KeyboardEvent('keydown', {
+                              key: 'o', code: 'KeyO', bubbles: true
+                            }));
+                            document.dispatchEvent(new KeyboardEvent('keyup', {
+                              key: 'o', code: 'KeyO', bubbles: true
+                            }));
+                            await new Promise(resolve => setTimeout(resolve, 350));
+                          }
+                          const tabPattern = kind.includes('shader') ? /shader\\s*pack/
+                            : kind.includes('texture') ? /texture\\s*pack/
+                            : /(texture|shader)\\s*pack/;
+                          const tab = controls().find(el => tabPattern.test(labelOf(el)));
+                          if (tab) {
+                            tab.click();
+                            await new Promise(resolve => setTimeout(resolve, 350));
+                          }
+                        }
+                        const input = await waitFor(hasImporter, 2200);
+                        const ready = Boolean(input);
+                        window.__ibloxdPackImporterOpen = ready;
+                        return ready;
                         """,
                         arguments: ["packKind": pack.kind.rawValue],
                         in: nil,
