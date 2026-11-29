@@ -856,7 +856,7 @@ struct OptimizedWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
             let pageURL = webView.url?.absoluteString.lowercased() ?? ""
-            let kind = pageURL.contains("shader") ? .shader : (pageURL.contains("texture") ? .texture : (pageURL.contains("/workshop/") ? .mod : .other))
+            let kind: ModKind = pageURL.contains("shader") ? .shader : (pageURL.contains("texture") ? .texture : (pageURL.contains("/workshop/") ? .mod : .other))
             activeDownloads[ObjectIdentifier(download)] = DownloadContext(
                 sourceURL: navigationResponse.response.url,
                 name: "Downloaded pack",
@@ -884,7 +884,7 @@ struct OptimizedWebView: UIViewRepresentable {
             do {
                 try FileManager.default.createDirectory(at: ModLibraryPaths.directory, withIntermediateDirectories: true)
                 let proposedName = suggestedFilename.isEmpty ? "Downloaded pack.zip" : suggestedFilename
-                let cleanName = proposedName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "\\\\", with: "-")
+                let cleanName = proposedName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "\\", with: "-")
                 context.name = (cleanName as NSString).deletingPathExtension
                 let destination = ModLibraryPaths.directory.appendingPathComponent("\(UUID().uuidString).zip")
                 context.destination = destination
@@ -892,7 +892,7 @@ struct OptimizedWebView: UIViewRepresentable {
                 completionHandler(destination)
             } catch {
                 activeDownloads.removeValue(forKey: key)
-                print("I-Bloxd download destination failed: \\(error.localizedDescription)")
+                print("I-Bloxd download destination failed: \(error.localizedDescription)")
                 completionHandler(nil)
             }
         }
@@ -912,7 +912,7 @@ struct OptimizedWebView: UIViewRepresentable {
         }
 
         func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-            print("I-Bloxd Workshop download failed: \\(error.localizedDescription)")
+            print("I-Bloxd Workshop download failed: \(error.localizedDescription)")
             let key = ObjectIdentifier(download)
             if let context = activeDownloads.removeValue(forKey: key),
                let partialDestination = context.destination {
