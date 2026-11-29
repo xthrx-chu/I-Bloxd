@@ -20,6 +20,7 @@ final class BloxdPackBridge {
     private var pendingPack: PendingPack?
     private var isPreparingPack = false
     private var isDeliveringPack = false
+    private var isOpeningImporter = false
     private var importerReady = false
     private var gamePageReady = false
     private var deliveryGeneration = UUID()
@@ -75,7 +76,82 @@ final class BloxdPackBridge {
               let pack = pendingPack,
               !isPreparingPack,
               !isDeliveringPack,
-              isCodeFile(pack.filename) || importerReady else { return }
+              !isOpeningImporter else { return }
+
+        if !isCodeFile(pack.filename) && !importerReady {
+            isOpeningImporter = true
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let opened = try await webView.callAsyncJavaScript(
+                        """
+                        const kind = (packKind || '').toLowerCase();
+                        const isVisible = el => {
+                          const style = getComputedStyle(el);
+                          const rect = el.getBoundingClientRect();
+                          return style.display !== 'none' && style.visibility !== 'hidden' &&
+                                 rect.width > 0 && rect.height > 0;
+                        };
+                        const describe = el => [
+                          el.innerText, el.textContent, el.getAttribute('aria-label'),
+                          el.getAttribute('title'), el.getAttribute('data-testid')
+                        ].filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim().toLowerCase();
+                        const hasImporter = () => document.querySelector('input[type="file"]:not(:disabled)');
+                        if (hasImporter()) return true;
+                        const controls = Array.from(document.querySelectorAll('button,[role="button"],label'))
+                          .filter(isVisible);
+                        const relevant = controls.map(el => ({ el, label: describe(el) }))
+                          .filter(item => /(import|upload|choose file|select file|browse|add pack|load pack|shader|texture)/.test(item.label));
+                        const score = item => {
+                          let value = 0;
+                          if (item.label.includes('import')) value += 5;
+                          if (item.label.includes('upload') || item.label.includes('choose file') || item.label.includes('browse')) value += 3;
+                          if (kind.includes('shader') && item.label.includes('shader')) value += 8;
+                          if (kind.includes('texture') && item.label.includes('texture')) value += 8;
+                          if (kind.includes('shader') && item.label.includes('texture')) value -= 8;
+                          if (kind.includes('texture') && item.label.includes('shader')) value -= 8;
+                          return value;
+                        };
+                        relevant.sort((a, b) => score(b) - score(a));
+                        if (relevant.length && score(relevant[0]) > 0) relevant[0].el.click();
+                        return await new Promise(resolve => {
+                          if (hasImporter()) return resolve(true);
+                          const observer = new MutationObserver(() => {
+                            if (hasImporter()) {
+                              observer.disconnect();
+                              clearTimeout(timeout);
+                              resolve(true);
+                            }
+                          });
+                          observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+                          const timeout = setTimeout(() => {
+                            observer.disconnect();
+                            resolve(Boolean(hasImporter()));
+                          }, 8000);
+                        });
+                        """,
+                        arguments: ["packKind": pack.kind.rawValue],
+                        in: nil,
+                        contentWorld: .page
+                    )
+                    self.isOpeningImporter = false
+                    guard self.pendingPack?.fileURL == pack.fileURL else {
+                        self.tryDeliverPending()
+                        return
+                    }
+                    if (opened as? Bool) == true {
+                        self.importerReady = true
+                        self.tryDeliverPending()
+                    } else {
+                        ModLibraryStore.shared.statusMessage = "Bloxd's \(pack.kind.rawValue.lowercased()) importer could not be opened automatically. Open the pack importer once, then tap Install again."
+                    }
+                } catch {
+                    self.isOpeningImporter = false
+                    ModLibraryStore.shared.statusMessage = "Could not open Bloxd's pack importer: \\(error.localizedDescription)"
+                }
+            }
+            return
+        }
 
         isPreparingPack = true
         Task { [weak self] in
