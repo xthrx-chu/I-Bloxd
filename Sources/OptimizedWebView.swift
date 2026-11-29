@@ -97,7 +97,10 @@ final class BloxdPackBridge {
                           el.getAttribute('title'), el.getAttribute('data-testid')
                         ].filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim().toLowerCase();
                         const hasImporter = () => document.querySelector('input[type="file"]:not(:disabled)');
-                        if (hasImporter()) return true;
+                        if (hasImporter()) {
+                          window.__ibloxdPackImporterOpen = true;
+                          return true;
+                        }
                         const controls = Array.from(document.querySelectorAll('button,[role="button"],label'))
                           .filter(isVisible);
                         const relevant = controls.map(el => ({ el, label: describe(el) }))
@@ -118,6 +121,7 @@ final class BloxdPackBridge {
                           if (hasImporter()) return resolve(true);
                           const observer = new MutationObserver(() => {
                             if (hasImporter()) {
+                              window.__ibloxdPackImporterOpen = true;
                               observer.disconnect();
                               clearTimeout(timeout);
                               resolve(true);
@@ -126,7 +130,9 @@ final class BloxdPackBridge {
                           observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
                           const timeout = setTimeout(() => {
                             observer.disconnect();
-                            resolve(Boolean(hasImporter()));
+                            const ready = Boolean(hasImporter());
+                            window.__ibloxdPackImporterOpen = ready;
+                            resolve(ready);
                           }, 8000);
                         });
                         """,
