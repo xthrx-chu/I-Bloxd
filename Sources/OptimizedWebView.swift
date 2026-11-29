@@ -861,6 +861,9 @@ struct OptimizedWebView: UIViewRepresentable {
                 if let ruleList {
                     webView.configuration.userContentController.add(ruleList)
                 }
+                // The maintained community lists are installed from cache when
+                // available and refreshed in the background without delaying play.
+                AdBlockListManager.shared.install(into: webView.configuration.userContentController)
                 guard !context.coordinator.hasStartedInitialLoad else { return }
                 context.coordinator.hasStartedInitialLoad = true
                 let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 45)
@@ -868,22 +871,21 @@ struct OptimizedWebView: UIViewRepresentable {
             }
         }
         if let ruleStore {
-            ruleStore.lookUpContentRuleList(forIdentifier: Self.adRuleListIdentifier) { cachedList, lookupError in
+            ruleStore.lookUpContentRuleList(forIdentifier: Self.adRuleListIdentifier) { cachedList, _ in
                 if let cachedList {
                     startInitialLoad(cachedList)
                     return
                 }
 
-                // Do not hold the first game launch behind rule compilation.
-                // A cache miss is common on first install; load immediately,
-                // then install the compiled blocker for subsequent navigations.
+                // Keep the small built-in fallback available immediately while
+                // the larger EasyList/1Hosts lists download and compile.
                 startInitialLoad(nil)
                 ruleStore.compileContentRuleList(
                     forIdentifier: Self.adRuleListIdentifier,
                     encodedContentRuleList: Self.adBlockingRules
                 ) { compiledList, compileError in
                     if let compileError {
-                        print("I-Bloxd ad filter unavailable: \(compileError.localizedDescription)")
+                        print("I-Bloxd fallback ad filter unavailable: \\(compileError.localizedDescription)")
                     }
                     guard let compiledList else { return }
                     DispatchQueue.main.async {
