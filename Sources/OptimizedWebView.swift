@@ -124,7 +124,6 @@ final class BloxdPackBridge {
     private func deliverCode(_ code: String, pack: PendingPack, to webView: WKWebView) {
         isDeliveringPack = true
         let generation = deliveryGeneration
-        UIPasteboard.general.string = code
         let script = """
         const code = payload;
         const fields = Array.from(document.querySelectorAll('textarea,input:not([type="file"]),[contenteditable="true"]'));
@@ -164,14 +163,16 @@ final class BloxdPackBridge {
                         ModLibraryStore.shared.statusMessage = "The mod code was inserted into Bloxd's code field. Review it and save the world."
                     }
                 } else {
-                    ModLibraryStore.shared.statusMessage = "Bloxd could not accept the code automatically. The item remains saved in Mods."
+                    UIPasteboard.general.string = code
+                    ModLibraryStore.shared.statusMessage = "The mod code was copied as a fallback. Paste it into Bloxd's world-code editor; the item remains saved in Mods."
                 }
                 self.tryDeliverPending()
             } catch {
                 guard self.deliveryGeneration == generation else { return }
                 self.isDeliveringPack = false
                 if self.pendingPack?.fileURL == pack.fileURL {
-                    ModLibraryStore.shared.statusMessage = "Bloxd could not receive this code mod. It remains saved in Mods. (\(error.localizedDescription))"
+                    UIPasteboard.general.string = code
+                    ModLibraryStore.shared.statusMessage = "The mod code was copied because automatic insertion failed. Paste it into Bloxd's world-code editor. (\(error.localizedDescription))"
                 } else {
                     self.tryDeliverPending()
                 }
@@ -589,10 +590,9 @@ struct OptimizedWebView: UIViewRepresentable {
               .filter(value => value.length > 40);
             const localValues = collect(panel);
             const values = localValues.length ? localValues : collect(document);
-            return values.sort((a, b) => b.length - a.length)[0] || '';
+            return values.reduce((longest, value) => value.length > longest.length ? value : longest, '');
           };
-          const sendCode = () => {
-            const code = extractCode();
+          const sendCode = code => {
             if (!code) {
               button.disabled = false;
               button.textContent = 'Download & Install';
@@ -606,12 +606,13 @@ struct OptimizedWebView: UIViewRepresentable {
             });
             button.textContent = 'Sent to I-Bloxd';
           };
-          if (extractCode()) {
-            sendCode();
+          const code = extractCode();
+          if (code) {
+            sendCode(code);
           } else {
             const toggle = heading.closest('button,[role="button"]') || heading;
             toggle.click();
-            setTimeout(sendCode, 900);
+            setTimeout(() => sendCode(extractCode()), 900);
           }
         });
         heading.insertAdjacentElement('afterend', button);
