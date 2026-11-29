@@ -6,9 +6,11 @@ enum ClientTab: Hashable {
 }
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: ClientTab = .home
     @State private var reloadToken = UUID()
-    @StateObject private var modLibrary = ModLibraryStore.shared
+    @State private var hasOpenedGame = false
+    @State private var modLibrary: ModLibraryStore? = nil
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
 
     var body: some View {
@@ -17,25 +19,52 @@ struct ContentView: View {
                 .tabItem { Label("Home", systemImage: "house.fill") }
                 .tag(ClientTab.home)
 
-            GameView(reloadToken: $reloadToken)
+            GameView(reloadToken: $reloadToken, isLoaded: hasOpenedGame)
                 .tabItem { Label("Play", systemImage: "gamecontroller.fill") }
                 .tag(ClientTab.play)
 
-            ShopView()
+            ShopView(isLoaded: selectedTab == .shop)
                 .tabItem { Label("Shop", systemImage: "bag.fill") }
                 .tag(ClientTab.shop)
 
-            ModsView(store: modLibrary, selectedTab: $selectedTab)
-                .tabItem { Label("Mods", systemImage: "puzzlepiece.extension") }
-                .tag(ClientTab.mods)
+            Group {
+                if let store = modLibrary {
+                    ModsView(store: store, selectedTab: $selectedTab)
+                } else {
+                    Color.black.overlay {
+                        Text("Open Mods to load your library")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .tabItem { Label("Mods", systemImage: "puzzlepiece.extension") }
+            .tag(ClientTab.mods)
 
             SettingsView(reloadToken: $reloadToken)
                 .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
                 .tag(ClientTab.settings)
         }
         .tint(.cyan)
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepScreenAwake }
-        .onChange(of: keepScreenAwake) { value in UIApplication.shared.isIdleTimerDisabled = value }
+        // Keep the display awake only during gameplay. Leaving this enabled
+        // on Home, Shop, Mods, or Settings needlessly drains battery.
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && keepScreenAwake && selectedTab == .play
+        }
+        .onChange(of: keepScreenAwake) { value in
+            UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && value && selectedTab == .play
+        }
+        .onChange(of: selectedTab) { tab in
+            UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && keepScreenAwake && tab == .play
+            if tab == .play { hasOpenedGame = true }
+            if tab == .mods && modLibrary == nil {
+                // Defer the library index read until the user opens Mods.
+                // Workshop download flows can still initialize the shared store on demand.
+                modLibrary = ModLibraryStore.shared
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            UIApplication.shared.isIdleTimerDisabled = phase == .active && keepScreenAwake && selectedTab == .play
+        }
         .onReceive(NotificationCenter.default.publisher(for: .ibloxdOpenGame)) { _ in
             selectedTab = .play
         }
@@ -119,12 +148,20 @@ struct HomeView: View {
 
 struct GameView: View {
     @Binding var reloadToken: UUID
+    let isLoaded: Bool
     @State private var isImmersive = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            OptimizedWebView(url: URL(string: "https://bloxd.io/")!, reloadToken: $reloadToken)
-                .ignoresSafeArea(edges: isImmersive ? .all : [])
+            if isLoaded {
+                OptimizedWebView(url: URL(string: "https://bloxd.io/")!, reloadToken: $reloadToken)
+                    .ignoresSafeArea(edges: isImmersive ? .all : [])
+            } else {
+                Color.black.overlay {
+                    Text("Open Play to start Bloxd")
+                        .foregroundStyle(.secondary)
+                }
+            }
             Button {
                 isImmersive.toggle()
             } label: {
@@ -142,11 +179,22 @@ struct GameView: View {
 }
 
 struct ShopView: View {
+    let isLoaded: Bool
+
     var body: some View {
         NavigationView {
-            OptimizedWebView(url: URL(string: "https://bloxdhub.com/workshop")!)
-                .navigationTitle("Bloxdhub Workshop")
-                .navigationBarTitleDisplayMode(.inline)
+            Group {
+                if isLoaded {
+                    OptimizedWebView(url: URL(string: "https://bloxdhub.com/workshop")!)
+                } else {
+                    Color.black.overlay {
+                        Text("Open Shop to load the Workshop")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Bloxdhub Workshop")
+            .navigationBarTitleDisplayMode(.inline)
         }
         .navigationViewStyle(.stack)
     }
@@ -156,6 +204,7 @@ struct SettingsView: View {
     @Binding var reloadToken: UUID
     @AppStorage("ibloxd.keepScreenAwake") private var keepScreenAwake = true
     @State private var availableMemory = ProcessMemoryDiagnostics.availableMemoryDescription
+    @StateObject private var graphicsDiagnostics = GraphicsCapabilityStore.shared
 
     var body: some View {
         NavigationView {
@@ -188,6 +237,14 @@ struct SettingsView: View {
                     }
 
                     Text("This build requests Apple's Increased Memory Limit and Extended Virtual Addressing entitlements. iOS only honors them on supported devices when the app is signed with a provisioning profile authorized for those capabilities. The unsigned IPA does not activate them by itself.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Graphics compatibility") {
+                    Label(graphicsDiagnostics.webGPUStatus, systemImage: "cube.transparent")
+                    Label(graphicsDiagnostics.webGLStatus, systemImage: "viewfinder")
+                    Label(graphicsDiagnostics.textureFormatsStatus, systemImage: "square.3.layers.3d")
+                    Text("WebGPU shader packs need an available GPU adapter and the Bloxd New WebGPU Renderer enabled. The diagnostics report WebGL 2, supported compressed-texture features and the adapter's texture-size limit where available. Bloxd and each pack still control actual compatibility and loading.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
