@@ -172,14 +172,18 @@ final class ModLibraryStore: ObservableObject {
         return pack
     }
 
-    func saveCodePack(name: String, code: String, sourceURL: String? = nil) throws -> ModPack {
-        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw ModLibraryError.emptyCode }
-        guard trimmed.utf8.count <= 8 * 1024 * 1024 else { throw ModLibraryError.codeTooLarge }
-        try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+    func saveCodePack(name: String, code: String, sourceURL: String? = nil) async throws -> ModPack {
         let filename = "\(UUID().uuidString).js"
         let destination = Self.directory.appendingPathComponent(filename)
-        try trimmed.write(to: destination, atomically: true, encoding: .utf8)
+        // Code mods can be several megabytes. Validate and write off the main
+        // actor so a large Workshop snippet cannot freeze the game UI.
+        try await Task.detached(priority: .utility) {
+            let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { throw ModLibraryError.emptyCode }
+            guard trimmed.utf8.count <= 8 * 1024 * 1024 else { throw ModLibraryError.codeTooLarge }
+            try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+            try Data(trimmed.utf8).write(to: destination, options: .atomic)
+        }.value
         let pack = ModPack(
             id: UUID(),
             name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Bloxd code mod" : name,

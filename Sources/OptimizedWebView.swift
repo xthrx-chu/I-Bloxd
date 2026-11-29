@@ -815,7 +815,7 @@ struct OptimizedWebView: UIViewRepresentable {
                 do {
                     let pack: ModPack
                     if let code = body["code"] as? String {
-                        pack = try ModLibraryStore.shared.saveCodePack(name: name, code: code)
+                        pack = try await ModLibraryStore.shared.saveCodePack(name: name, code: code)
                     } else if let rawURL = body["url"] as? String {
                         pack = try await ModLibraryStore.shared.download(from: rawURL, name: name, kind: kind)
                     } else {
