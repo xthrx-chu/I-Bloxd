@@ -32,9 +32,18 @@ final class BloxdPackBridge {
         ["js", "txt"].contains((filename as NSString).pathExtension.lowercased())
     }
 
+    func retryPendingInstall() {
+        guard pendingPack != nil else { return }
+        isOpeningImporter = false
+        importerReady = false
+        ModLibraryStore.shared.statusMessage = "Retrying the in-game pack importer…"
+        tryDeliverPending()
+    }
+
     func setImporterReady(_ ready: Bool) {
         importerReady = ready
         if ready {
+            ModLibraryStore.shared.statusMessage = nil
             tryDeliverPending()
         } else if let transferID = activeTransferID, let webView = gameWebView {
             // Code mods do not use the ZIP importer. Only archive transfers
