@@ -54,7 +54,6 @@ final class AdBlockListManager {
         refreshInProgress = true
 
         Task {
-            defer { refreshInProgress = false }
             do {
                 async let domainsData = Self.download(domainsURL)
                 async let easyListData = Self.download(easyListURL)
