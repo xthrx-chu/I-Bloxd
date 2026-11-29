@@ -13,7 +13,7 @@ An unofficial native iOS/iPadOS client for [Bloxd.io](https://bloxd.io/) with th
 - Injected Download & Install button beside direct Bloxdhub Workshop ZIP downloads and code-mod panels
 - Apple memory capability requests plus an in-app available-memory diagnostic
 - WebKit-managed JavaScript execution for the embedded game
-- Automatic cookie cleanup on every app launch (website sign-ins may need to be repeated; local storage and cached assets are preserved)
+- Persistent WebKit cookies and website storage so Bloxd/Bloxdhub sessions survive app launches
 - WKWebView configuration tuned for touch gameplay and platform GPU acceleration
 - Game and Workshop WebViews created lazily on first use to reduce startup work and idle memory
 - Session reload and keep-screen-awake controls
@@ -66,13 +66,13 @@ The **Build I-Bloxd iOS** workflow runs on pushes to `main` and via manual dispa
 
 The game remains Bloxd's own web game. I-Bloxd does not copy or reimplement Bloxd's proprietary engine. It uses native WebKit with a shared process pool and persistent website data, hardware-accelerated rendering where supported, multi-touch, a focused game view, and reduced browser UI. The game and Workshop WebViews are created only when their tabs are first opened, avoiding unnecessary startup work and idle web-content processes. The compiled ad-blocking content rules are cached and reused between WebViews; Workshop DOM enhancements batch mutation handling to avoid repeated synchronous scans.
 
-The app uses the system URL cache policy rather than forcing stale cached game documents, while WebKit retains normal HTTP cache behavior for static resources. Large mod downloads are capped at 50 MB and checked for a ZIP signature before entering the library. Automatic ZIP capture is restricted to Bloxdhub hosts, and the JavaScript bridge checks the calling page's main-frame origin.
+The app uses the system URL cache policy rather than forcing stale cached game documents, while WebKit retains normal HTTP cache behavior for static resources. The Mods index is loaded only when the Mods tab is opened, and the keep-awake setting is disabled whenever the app leaves the active foreground scene. Pack type is also used to select the matching shader or texture importer when multiple file inputs are present. Large mod downloads are capped at 50 MB and checked for a ZIP signature before entering the library. Automatic ZIP capture is restricted to Bloxdhub hosts, and the JavaScript bridge checks the calling page's main-frame origin.
 
 Actual WebGL/WebGPU features, memory ceilings, and frame rate depend on the iOS version, device GPU, signing entitlements, and Bloxd's current renderer. I-Bloxd cannot safely force a higher game frame rate or override WebKit/iOS memory policy. Graphics quality and frame-rate options remain controlled by Bloxd's in-game settings.
 
-## Automatic cookie cleanup
+## Session persistence
 
-On every app launch, before either embedded website is loaded, I-Bloxd deletes cookies from its shared WebKit website data store. This can sign users out of Bloxd/Bloxdhub when those services rely on cookies. Local storage and cached website assets are intentionally preserved.
+I-Bloxd preserves the shared WebKit website data store, including cookies, across launches. This avoids an unnecessary startup-time data purge and keeps Bloxd/Bloxdhub sign-in sessions available. Use the websites' own sign-out controls when you want to end a session.
 
 ## Ad filtering
 
