@@ -79,6 +79,7 @@ final class AdBlockListManager {
                         encodedContentRuleList: encodedRules
                     ) { [weak self] compiledList, compileError in
                         guard let self else { return }
+                        self.refreshInProgress = false
                         if let compileError {
                             print("I-Bloxd: community blocklist compilation failed: \(compileError.localizedDescription)")
                             return
@@ -96,6 +97,7 @@ final class AdBlockListManager {
                     }
                 }
             } catch {
+                refreshInProgress = false
                 print("I-Bloxd: community blocklist refresh failed; keeping the last working rules. \(error.localizedDescription)")
             }
         }
