@@ -13,6 +13,8 @@ final class AdBlockListManager {
     private let refreshInterval: TimeInterval = 7 * 24 * 60 * 60
     private let domainsURL = URL(string: "https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/domains.txt")!
     private let easyListURL = URL(string: "https://easylist.to/easylist/easylist.txt")!
+    private let stevenBlackURL = URL(string: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts")!
+    private let haGeZiURL = URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/light-onlydomains.txt")!
     private var refreshInProgress = false
     private var controllers: [WeakContentController] = []
 
@@ -57,15 +59,23 @@ final class AdBlockListManager {
             do {
                 async let domainsData = Self.download(domainsURL)
                 async let easyListData = Self.download(easyListURL)
-                let (hostsData, easyData) = try await (domainsData, easyListData)
+                async let stevenBlackData = Self.download(stevenBlackURL)
+                async let haGeZiData = Self.download(haGeZiURL)
+                let (hostsData, easyData, stevenData, haGeZiDataValue) = try await (
+                    domainsData, easyListData, stevenBlackData, haGeZiData
+                )
 
                 guard let hostsText = String(data: hostsData, encoding: .utf8),
-                      let easyText = String(data: easyData, encoding: .utf8) else {
+                      let easyText = String(data: easyData, encoding: .utf8),
+                      let stevenText = String(data: stevenData, encoding: .utf8),
+                      let haGeZiText = String(data: haGeZiDataValue, encoding: .utf8) else {
                     throw AdBlockError.invalidEncoding
                 }
 
                 var domains = Self.parseHostsList(hostsText)
                 domains.formUnion(Self.parseEasyListDomains(easyText))
+                domains.formUnion(Self.parseHostsList(stevenText))
+                domains.formUnion(Self.parseHostsList(haGeZiText))
                 domains = Set(domains.filter { !Self.isFirstPartyOrInvalid($0) })
 
                 guard domains.count >= 1_000 else {
@@ -92,7 +102,7 @@ final class AdBlockListManager {
                                 entry.value?.add(compiledList)
                             }
                             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: self.lastRefreshKey)
-                            print("I-Bloxd: installed \(domains.count) community blocklist domains from 1Hosts Lite and EasyList.")
+                            print("I-Bloxd: installed \(domains.count) community blocklist domains from 1Hosts Lite, EasyList, StevenBlack and HaGeZi Light.")
                         }
                     }
                 }
@@ -122,9 +132,14 @@ final class AdBlockListManager {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty, !line.hasPrefix("#"), !line.hasPrefix("!") else { continue }
             let fields = line.split(whereSeparator: \.isWhitespace).map(String.init)
-            guard let candidate = fields.last else { continue }
-            if let domain = normalizedDomain(candidate) {
-                result.insert(domain)
+            guard !fields.isEmpty else { continue }
+            // Hosts files start with an IP address followed by one or more
+            // hostnames. Domains-only feeds have no address field.
+            let candidates = Self.isIPAddress(fields[0]) ? Array(fields.dropFirst()) : fields
+            for candidate in candidates {
+                if let domain = normalizedDomain(candidate) {
+                    result.insert(domain)
+                }
             }
         }
         return result
@@ -149,6 +164,11 @@ final class AdBlockListManager {
         return result
     }
 
+    private static func isIPAddress(_ value: String) -> Bool {
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.allSatisfy { Int($0).map { (0...255).contains($0) } == true }
+    }
+
     private static func normalizedDomain(_ candidate: String) -> String? {
         var value = candidate.lowercased()
         if value.hasPrefix("||") { value.removeFirst(2) }
@@ -157,7 +177,8 @@ final class AdBlockListManager {
         guard value.count <= 253,
               value.contains("."),
               value.range(of: #"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"#, options: .regularExpression) != nil,
-              !value.contains("..") else { return nil }
+              !value.contains(".."),
+              !isIPAddress(value) else { return nil }
         return value
     }
 
