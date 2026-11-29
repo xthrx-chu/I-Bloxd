@@ -153,7 +153,7 @@ final class BloxdPackBridge {
                     }
                 } catch {
                     self.isOpeningImporter = false
-                    ModLibraryStore.shared.statusMessage = "Could not open Bloxd's pack importer: \\(error.localizedDescription)"
+                    ModLibraryStore.shared.statusMessage = "Could not open Bloxd's pack importer: \(error.localizedDescription)"
                 }
             }
             return
