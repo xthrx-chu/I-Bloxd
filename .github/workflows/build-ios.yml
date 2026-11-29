@@ -2,6 +2,13 @@ name: Build I-Bloxd iOS
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "project.yml"
+      - "Entitlements.plist"
+      - ".github/workflows/build-ios.yml"
   push:
     branches: [main, "perf/**"]
     paths:
@@ -12,11 +19,6 @@ on:
 
 permissions:
   contents: write
-
-# New commits supersede older builds; publish an IPA only for the newest tree.
-concurrency:
-  group: ibloxd-ios-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
