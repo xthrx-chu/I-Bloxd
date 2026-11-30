@@ -128,8 +128,35 @@ final class BloxdPackBridge {
                         const controls = () => Array.from(document.querySelectorAll(
                           'button,[role="button"],label,[aria-label],[title]'
                         )).filter(isVisible);
-                        const hasImporter = () => document.querySelector('input[type="file"]:not(:disabled)');
-                        const waitFor = async (test, timeoutMs = 1800) => {
+                        const describeInput = input => {
+                          const labels = Array.from(input.labels || []).map(label => label.textContent || '');
+                          const parts = [input.accept, input.getAttribute('aria-label'), input.getAttribute('title'),
+                            input.name, input.id, ...labels];
+                          let node = input.parentElement;
+                          for (let depth = 0; node && depth < 5 && node !== document.body; depth++, node = node.parentElement) {
+                            const style = getComputedStyle(node);
+                            const rect = node.getBoundingClientRect();
+                            if (style.display === 'none' || style.visibility === 'hidden' || rect.width <= 0 || rect.height <= 0) continue;
+                            parts.push(node.getAttribute('aria-label'), node.textContent?.slice(0, 240));
+                          }
+                          return parts.filter(Boolean).join(' ').toLowerCase();
+                        };
+                        const importerInput = () => {
+                          const inputs = Array.from(document.querySelectorAll('input[type="file"]:not(:disabled)'));
+                          const pattern = kind.includes('shader') ? /shader/
+                            : kind.includes('texture') ? /texture/
+                            : /(shader|texture|pack)/;
+                          const described = inputs.find(input => pattern.test(describeInput(input)));
+                          if (described) return described;
+                          return inputs.find(input => {
+                            const rect = input.getBoundingClientRect();
+                            const style = getComputedStyle(input);
+                            return rect.width > 0 && rect.height > 0 &&
+                              style.display !== 'none' && style.visibility !== 'hidden';
+                          }) || null;
+                        };
+                        const hasImporter = () => importerInput();
+                        const waitFor = async (test, timeoutMs = 2600) => {
                           const start = Date.now();
                           while (Date.now() - start < timeoutMs) {
                             const value = test();
@@ -400,20 +427,27 @@ final class BloxdPackBridge {
                     const kindLabel = (packKind || '').toLowerCase();
                     const kindPattern = kindLabel.includes('shader') ? /shader/
                       : kindLabel.includes('texture') ? /texture/
-                      : null;
+                      : /(shader|texture|pack)/;
                     const describesInput = input => {
                       const labels = Array.from(input.labels || []).map(label => label.textContent || '');
                       const parts = [input.accept, input.getAttribute('aria-label'), input.getAttribute('title'), input.name, input.id, ...labels];
-                      let node = input;
-                      for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
-                        parts.push(node.getAttribute?.('aria-label'), node.textContent?.slice(0, 300));
+                      let node = input.parentElement;
+                      for (let depth = 0; node && depth < 5 && node !== document.body; depth++, node = node.parentElement) {
+                        const style = getComputedStyle(node);
+                        const rect = node.getBoundingClientRect();
+                        if (style.display === 'none' || style.visibility === 'hidden' || rect.width <= 0 || rect.height <= 0) continue;
+                        parts.push(node.getAttribute('aria-label'), node.textContent?.slice(0, 240));
                       }
                       return parts.filter(Boolean).join(' ').toLowerCase();
                     };
-                    const kindInput = kindPattern ? inputs.find(input => kindPattern.test(describesInput(input))) : null;
-                    // Prefer the matching shader/texture importer. If Bloxd exposes
-                    // only one file input, it is safe to use that as a fallback.
-                    const input = kindInput || (inputs.length === 1 ? inputs[0] : null);
+                    const kindInput = inputs.find(input => kindPattern.test(describesInput(input)));
+                    const visibleInput = inputs.find(input => {
+                      const rect = input.getBoundingClientRect();
+                      const style = getComputedStyle(input);
+                      return rect.width > 0 && rect.height > 0 &&
+                        style.display !== 'none' && style.visibility !== 'hidden';
+                    });
+                    const input = kindInput || visibleInput || (inputs.length === 1 ? inputs[0] : null);
                     if (!input) {
                       delete window.__ibloxdPackTransfer;
                       return 'no-file-input';
