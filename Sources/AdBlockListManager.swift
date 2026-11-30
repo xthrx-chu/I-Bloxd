@@ -15,6 +15,9 @@ final class AdBlockListManager {
     private let easyListURL = URL(string: "https://easylist.to/easylist/easylist.txt")!
     private let stevenBlackURL = URL(string: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts")!
     private let haGeZiURL = URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/light-onlydomains.txt")!
+    private let adGuardDNSURL = URL(string: "https://raw.githubusercontent.com/AdguardTeam/AdGuardSDNSFilter/master/Filters/filter.txt")!
+    private let oisdSmallURL = URL(string: "https://small.oisd.nl/domainswild")!
+    private let urlHausURL = URL(string: "https://urlhaus.abuse.ch/downloads/hostfile/")!
     private var refreshInProgress = false
     private var controllers: [WeakContentController] = []
 
@@ -57,25 +60,43 @@ final class AdBlockListManager {
 
         Task {
             do {
-                async let domainsData = Self.download(domainsURL)
-                async let easyListData = Self.download(easyListURL)
-                async let stevenBlackData = Self.download(stevenBlackURL)
-                async let haGeZiData = Self.download(haGeZiURL)
-                let (hostsData, easyData, stevenData, haGeZiDataValue) = try await (
-                    domainsData, easyListData, stevenBlackData, haGeZiData
+                // Each feed is independent: an upstream outage must not prevent
+                // the other healthy lists from updating the compiled rules.
+                async let domainsData = Self.downloadIfAvailable(domainsURL)
+                async let easyListData = Self.downloadIfAvailable(easyListURL)
+                async let stevenBlackData = Self.downloadIfAvailable(stevenBlackURL)
+                async let haGeZiData = Self.downloadIfAvailable(haGeZiURL)
+                async let adGuardData = Self.downloadIfAvailable(adGuardDNSURL)
+                async let oisdData = Self.downloadIfAvailable(oisdSmallURL)
+                async let urlHausData = Self.downloadIfAvailable(urlHausURL)
+                let (hostsData, easyData, stevenData, haGeZiDataValue, adGuardDataValue, oisdDataValue, urlHausDataValue) = await (
+                    domainsData, easyListData, stevenBlackData, haGeZiData,
+                    adGuardData, oisdData, urlHausData
                 )
 
-                guard let hostsText = String(data: hostsData, encoding: .utf8),
-                      let easyText = String(data: easyData, encoding: .utf8),
-                      let stevenText = String(data: stevenData, encoding: .utf8),
-                      let haGeZiText = String(data: haGeZiDataValue, encoding: .utf8) else {
-                    throw AdBlockError.invalidEncoding
+                var domains = Set<String>()
+                if let data = hostsData, let text = String(data: data, encoding: .utf8) {
+                    domains.formUnion(Self.parseHostsList(text))
                 }
-
-                var domains = Self.parseHostsList(hostsText)
-                domains.formUnion(Self.parseEasyListDomains(easyText))
-                domains.formUnion(Self.parseHostsList(stevenText))
-                domains.formUnion(Self.parseHostsList(haGeZiText))
+                if let data = easyData, let text = String(data: data, encoding: .utf8) {
+                    domains.formUnion(Self.parseEasyListDomains(text))
+                }
+                if let data = stevenData, let text = String(data: data, encoding: .utf8) {
+                    domains.formUnion(Self.parseHostsList(text))
+                }
+                if let data = haGeZiDataValue, let text = String(data: data, encoding: .utf8) {
+                    domains.formUnion(Self.parseHostsList(text))
+                }
+                if let data = adGuardDataValue, let text = String(data: data, encoding: .utf8) {
+                    domains.formUnion(Self.parseEasyListDomains(text))
+                }
+                if let data = oisdDataValue, let text = String(data: data, encoding: .utf8) {
+                    domains.formUnion(Self.parseHostsList(text))
+                    domains.formUnion(Self.parseEasyListDomains(text))
+                }
+                if let data = urlHausDataValue, let text = String(data: data, encoding: .utf8) {
+                    domains.formUnion(Self.parseHostsList(text))
+                }
                 domains = Set(domains.filter { !Self.isFirstPartyOrInvalid($0) })
 
                 guard domains.count >= 1_000 else {
@@ -102,7 +123,7 @@ final class AdBlockListManager {
                                 entry.value?.add(compiledList)
                             }
                             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: self.lastRefreshKey)
-                            print("I-Bloxd: installed \(domains.count) community blocklist domains from 1Hosts Lite, EasyList, StevenBlack and HaGeZi Light.")
+                            print("I-Bloxd: installed \(domains.count) community blocklist domains from available 1Hosts Lite, EasyList, StevenBlack, HaGeZi Light, AdGuard DNS, OISD Small and URLhaus feeds.")
                         }
                     }
                 }
@@ -113,15 +134,20 @@ final class AdBlockListManager {
         }
     }
 
-    private static func download(_ url: URL) async throws -> Data {
-        var request = URLRequest(url: url)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 35
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw AdBlockError.badResponse(url.absoluteString)
+    private static func downloadIfAvailable(_ url: URL) async -> Data? {
+        do {
+            var request = URLRequest(url: url)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.timeoutInterval = 35
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw AdBlockError.badResponse(url.absoluteString)
+            }
+            return data
+        } catch {
+            print("I-Bloxd: skipping unavailable feed \(url.host ?? url.absoluteString): \(error.localizedDescription)")
+            return nil
         }
-        return data
     }
 
     /// 1Hosts Lite's domains.txt is a domain-per-line list. This parser also
