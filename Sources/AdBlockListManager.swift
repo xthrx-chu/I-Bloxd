@@ -15,8 +15,8 @@ final class AdBlockListManager {
     private let easyListURL = URL(string: "https://easylist.to/easylist/easylist.txt")!
     private let stevenBlackURL = URL(string: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts")!
     private let haGeZiURL = URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/light-onlydomains.txt")!
-    private let adGuardDNSURL = URL(string: "https://raw.githubusercontent.com/AdguardTeam/AdGuardSDNSFilter/master/Filters/filter.txt")!
-    private let oisdSmallURL = URL(string: "https://small.oisd.nl/domainswild")!
+    private let adGuardDNSURL = URL(string: "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt")!
+    private let oisdSmallURL = URL(string: "https://small.oisd.nl/")!
     private let urlHausURL = URL(string: "https://urlhaus.abuse.ch/downloads/hostfile/")!
     private var refreshInProgress = false
     private var controllers: [WeakContentController] = []
